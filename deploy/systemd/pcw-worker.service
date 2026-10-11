@@ -1,0 +1,30 @@
+# Background work: notifications, exports, purges.
+[Unit]
+Description=pcw — Celery worker
+After=network.target redis.service postgresql.service
+Wants=redis.service
+
+[Service]
+Type=simple
+User=pcw
+Group=pcw
+WorkingDirectory=/srv/pcw
+EnvironmentFile=/srv/pcw/.env
+Environment=DJANGO_SETTINGS_MODULE=config.settings.production
+ExecStart=/srv/pcw/venv/bin/celery -A config worker \
+    --loglevel=info \
+    --concurrency 2 \
+    --max-tasks-per-child 500
+Restart=always
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=60
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/pcw/media /srv/pcw/logs
+
+[Install]
+WantedBy=multi-user.target

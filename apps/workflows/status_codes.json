@@ -1,0 +1,4 @@
+[
+  {"code": 9240, "status": false, "messageEn": "This process is not switched on. Ask an administrator to publish its workflow.", "messageSw": "Mchakato huu haujawashwa. Omba msimamizi achapishe mtiririko wake."},
+  {"code": 9241, "status": false, "messageEn": "Nobody holds the role that decides this request. Assign the role before sending it.", "messageSw": "Hakuna mwenye jukumu la kuamua ombi hili. Gawa jukumu hilo kabla ya kulituma."}
+]

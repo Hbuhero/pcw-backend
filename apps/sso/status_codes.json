@@ -1,0 +1,10 @@
+[
+  {"code": 8020, "status": false, "messageEn": "Invalid sign-in request from the external system. Please return to that system and try again.", "messageSw": "Ombi la kuingia kutoka kwenye mfumo wa nje si sahihi. Tafadhali rudi kwenye mfumo huo na ujaribu tena."},
+  {"code": 8021, "status": false, "messageEn": "This system is not registered for sign-in here, or has been disabled.", "messageSw": "Mfumo huu haujasajiliwa kuingia hapa, au umezimwa."},
+  {"code": 8022, "status": false, "messageEn": "The return address requested by the system is not registered. Sign-in was stopped for your safety.", "messageSw": "Anwani ya kurudi iliyoombwa na mfumo haijasajiliwa. Kuingia kumesitishwa kwa usalama wako."},
+  {"code": 8023, "status": true, "messageEn": "Sign-in request declined. You are being returned to the system.", "messageSw": "Ombi la kuingia limekataliwa. Unarudishwa kwenye mfumo."},
+  {"code": 8024, "status": true, "messageEn": "Sign-in approved. You are being returned to the system.", "messageSw": "Ombi la kuingia limekubaliwa. Unarudishwa kwenye mfumo."},
+  {"code": 9025, "status": true, "messageEn": "Client system saved successfully", "messageSw": "Mfumo umehifadhiwa kikamilifu"},
+  {"code": 9026, "status": false, "messageEn": "Client system not found", "messageSw": "Mfumo haujapatikana"},
+  {"code": 9027, "status": true, "messageEn": "Connected system access revoked", "messageSw": "Ruhusa ya mfumo uliounganishwa imeondolewa"}
+]
