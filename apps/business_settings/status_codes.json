@@ -1,0 +1,6 @@
+[
+  {"code": 10400, "status": false, "messageEn": "Currency not found.", "messageSw": "Sarafu haipatikani."},
+  {"code": 10401, "status": false, "messageEn": "Inactive currencies cannot be changed.", "messageSw": "Sarafu zisizotumika haziwezi kubadilishwa."},
+  {"code": 10402, "status": false, "messageEn": "A currency with that code already exists.", "messageSw": "Sarafu yenye msimbo huo tayari ipo."},
+  {"code": 10403, "status": false, "messageEn": "Check the currency details and try again.", "messageSw": "Kagua maelezo ya sarafu kisha ujaribu tena."}
+]

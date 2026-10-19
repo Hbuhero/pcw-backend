@@ -1,7 +1,7 @@
 # API guide
 
 How a client talks to this backend. The exhaustive schema is
-[schema.graphql](schema.graphql) (generated, always current); this guide explains
+[schema.graphql](schema.graphql) (generated snapshot; regenerate after API changes); this guide explains
 the conventions and lists the operations by module. Every operation's description
 in the schema names the permission it needs (`permissions=['…']`).
 
@@ -191,6 +191,81 @@ Uploads and downloads are the REST endpoints in §1.
 ### Runtime settings (`configuration`)
 `getPublicSettings` (public — name, logo, support contact for the sign-in page) ·
 `getSystemSettings`, `updateSystemSetting`, `resetSystemSetting` (P).
+
+### Business registers (`customer`, `equipment`, `operator`, `payments`, `business_settings`)
+Customer, equipment, operator, cash-account, and currency reads use their named
+singular and `...Pageable` queries. Register writes are permission-guarded
+mutations. Equipment availability reports operational readiness separately from
+physical rental possession, including the rental/item that still holds equipment.
+`saveEquipment(input:)` accepts `dailyRate` and `currency` as the current catalogue
+price. Omitted update fields retain their stored values; explicitly setting both
+to null clears the price. Rate-history queries, `changeEquipmentRate`,
+`effectiveRateUid` and `currentRateUid` have been removed.
+Customers, equipment, operators and work categories use inherited `active` for
+availability. Register updates set `active`; paginated filters use
+`includeInactive`. Equipment has no separate archive/restore commands.
+Equipment exposes `availabilityStatus` with `AVAILABLE` and `UNAVAILABLE`.
+Normal equipment reads evaluate current downtime; availability
+queries evaluate the requested interval. Downtime commands maintain the stored
+status, and `EquipmentUnavailabilityType.isCurrent` identifies periods covering
+now. See the [availability walkthrough](EQUIPMENT_AVAILABILITY.md).
+
+### Rentals (`rentals`)
+Queries: `rental`, `rentalsPageable`, `activeRentalsPageable`,
+`rentalItemsPageable`, `rentalAssignmentsPageable` (`can_view_rentals`). Mutations:
+`createRental` (`can_create_rental`), `updateRentalMetadata` (`can_edit_rental`),
+`addRentalItem` (`can_create_rental`), `assignRentalOperator`
+(`can_assign_rental_operator`), `replaceRentalEquipment`
+(`can_replace_rental_equipment`), `cancelRentalItem` (`can_cancel_rental`),
+`completeRentalItem` (`can_complete_rental`), `reopenRentalItem`
+(`can_reopen_rental`), `cancelRental` (`can_cancel_rental`), `completeRental`
+(`can_complete_rental`), `reopenRental` (`can_reopen_rental`),
+`releaseRentalEquipment` (`can_release_rental_equipment`). Rental creation
+accepts one or more items. Each item's `agreedRate` defaults to the equipment's
+current daily rate, with `isRateNegotiated: false`. Supply both `agreedRate` and
+`isRateNegotiated: true` for a negotiated price; the currency still comes from
+equipment. `addRentalItem` accepts the same terms. A different supplied rate
+requires the negotiated flag. Values must be finite, nonnegative, fit the
+currency precision and fit Decimal(18, 2). Zero is valid. Equipment/operator histories are exposed through
+the item's nested assignment collections; physical possession is released by
+equipment-assignment UID. State-changing writes take the expected rental
+version, and a payment-mode correction also supplies the expected billing
+revision. Repeating a replacement with a matching predecessor and payload
+returns its existing successor. Breakdown-driven replacements may include the
+incident UID and expected incident version; that successor is linked to the
+incident and does not change the rental item's agreed rate. Catalogue edits,
+equipment replacements and reopening preserve the agreed rate and negotiated
+flag. `RentalItemType` exposes `agreedRate` and `isRateNegotiated` in place of
+`dailyRateSnapshot`. The billing preview's `dailyRate` now reads `agreedRate`.
+
+### Work records and billing (`workdays`, `billing`)
+Queries: `workDays`, `workDay`, `workShift`, `unfinishedShiftGroups` and
+`billingPreview`, `completionReview` (`can_view_workdays`). Mutations:
+`recordWorkDay`, `updateWorkDay`, `addWorkShift`, `updateWorkShift`,
+`moveWorkShift`, `voidWorkShift`, `closeShiftGroup` (`can_write_workdays`) and
+`confirmFieldOperatorPayment` (`can_confirm_field_operator_payment`). Work
+shifts retain the billed rental item and actual equipment assignment/operator
+for each contribution. DAY/NIGHT continuations point directly to one root group
+and share its expected-minute cap; only the aggregate is rounded. EXTENSION
+minutes pool per rental item across dates and equipment handovers. `billingPreview`
+is a live, provisional calculation tagged with `billingRevision`; work changes
+require the expected revision. `completionReview` identifies unfinished groups,
+which completion mutations require callers to acknowledge explicitly. Field
+payment confirmations are informational only, accepted only for `FIELD_DIRECT`,
+and do not create cash movements.
+
+### Breakdowns and repairs (`breakdowns`)
+Queries: `breakdown`, `breakdownsPageable`, `repairRecordsPageable`
+(`can_view_breakdowns`). Mutations: `reportBreakdown`, `reportBreakdownOnWorkShift`,
+`correctBreakdown`, `recordRepair`, `correctRepairRecord`, `markRepairCompleted`,
+`markEquipmentReturnedToSite`, `markEquipmentReady` (`can_write_breakdowns`).
+Work-linked incident reporting also requires `can_write_workdays`, since it
+captures the affected contribution and interrupts its DAY/NIGHT root. A linked
+`replaceRentalEquipment` records the replacement assignment on the incident;
+it can use another operator without changing the billed item's copied rate.
+Repair completion, physical return to site, equipment readiness, and equipment
+release are separate events. Readiness closes the shared downtime only after
+all incidents linked to that downtime are repaired and marked ready.
 
 ### Workflows (`workflows`, optional)
 Design (P): `getWorkflowsPageable`, `getWorkflow`, `getWorkflowActionCatalog`,

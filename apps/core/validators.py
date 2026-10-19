@@ -3,10 +3,12 @@
 Identity data (names, phone numbers, e-mail addresses, dates of birth) is
 validated here once, so registration, profile edits, admin-created accounts and
 any business form normalise the same way and cannot drift apart.
+Catalogue and agreed rental rates share the same decimal and precision rules.
 """
 
 import re
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -18,6 +20,33 @@ from apps.core.exceptions import ValidationError as ApplicationValidationError
 from apps.core.hooks import policy
 
 SPECIAL_CHARACTERS = "!@#$%^&*()-_=+[]{};:,<.>/?`~"
+
+
+def validate_rate_amount(
+    value: Decimal | str | int,
+    *,
+    decimal_places: int,
+    label: str = "Rate",
+) -> Decimal:
+    """Return a finite nonnegative rate that fits Decimal(18, 2) and its currency."""
+    if type(decimal_places) is not int or not 0 <= decimal_places <= 2:
+        raise ApplicationValidationError("Select a currency with supported precision.")
+
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ApplicationValidationError(f"Enter a valid {label.lower()}.") from exc
+
+    if not amount.is_finite() or amount < 0:
+        raise ApplicationValidationError(f"{label} must be nonnegative and finite.")
+    if amount >= Decimal("10000000000000000"):
+        raise ApplicationValidationError(f"{label} exceeds storage precision.")
+
+    quantum = Decimal(1).scaleb(-decimal_places)
+    if amount != amount.quantize(quantum):
+        raise ApplicationValidationError(f"{label} exceeds the currency's decimal precision.")
+
+    return amount.quantize(quantum)
 
 
 class StrongPasswordValidator:

@@ -110,6 +110,10 @@ type = "layers"
 ignore_imports = ["apps.**.tests.** -> apps.**"]
 unmatched_ignore_imports_alerting = "none"
 layers = [
+    "apps.customers",  # project
+    "apps.equipments",  # project
+    "apps.operators",  # project
+    "apps.business_settings",  # project
     # <scaffold:project-layers>
     "apps.sso",  # module:sso
     "apps.authentication",

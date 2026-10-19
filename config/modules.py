@@ -28,6 +28,10 @@ OPTIONAL_MODULES = (
 
 # Your business apps. `make app name=<name>` adds a line here.
 PROJECT_MODULES = (
+    "apps.customers",
+    "apps.equipments",
+    "apps.operators",
+    "apps.business_settings",
     # <scaffold:project-modules>
 )
 

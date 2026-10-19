@@ -39,3 +39,5 @@ db.sqlite3
 *.swp
 .DS_Store
 .import_linter_cache/
+
+.agent/

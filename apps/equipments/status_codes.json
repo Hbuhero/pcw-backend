@@ -1,0 +1,5 @@
+[
+  {"code": 10100, "status": false, "messageEn": "Equipment not found.", "messageSw": "Equipment haipatikani."},
+  {"code": 10101, "status": false, "messageEn": "Equipment unavailability record not found.", "messageSw": "Rekodi ya kutopatikana kwa kifaa haipatikani."},
+  {"code": 10102, "status": false, "messageEn": "Resolve linked breakdown incidents before ending this downtime.", "messageSw": "Tatua hitilafu zilizounganishwa kabla ya kumaliza muda huu wa kutopatikana."}
+]

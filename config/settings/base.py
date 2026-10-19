@@ -117,6 +117,10 @@ if ENABLE_WORKFLOWS:  # module:workflows
 
 # Your business apps. `make app name=<name>` adds a line here.
 PROJECT_APPS: list[str] = [
+    "apps.customers",
+    "apps.equipments",
+    "apps.operators",
+    "apps.business_settings",
     # <scaffold:project-apps>
 ]
 

@@ -104,11 +104,11 @@ schema: ## Regenerate docs/schema.graphql from the live GraphQL schema
 .PHONY: test test-fast cov lint format typecheck check audit ci validate-fe
 
 ## Quality
-test: ## Run the test suite
-	DJANGO_SETTINGS_MODULE=$(TEST_SETTINGS) $(PY) -m pytest
+test: ## Run tests (make test app=business_settings for one app)
+	DJANGO_SETTINGS_MODULE=$(TEST_SETTINGS) $(PY) -m pytest $(if $(app),apps/$(app)/tests)
 
-test-fast: ## Tests without coverage, stop at the first failure
-	DJANGO_SETTINGS_MODULE=$(TEST_SETTINGS) $(PY) -m pytest -x -q --no-cov
+test-fast: ## Tests without coverage, stop at the first failure (app=<label> for one app)
+	DJANGO_SETTINGS_MODULE=$(TEST_SETTINGS) $(PY) -m pytest -x -q --no-cov $(if $(app),apps/$(app)/tests)
 
 cov: ## Tests with an HTML coverage report in htmlcov/
 	DJANGO_SETTINGS_MODULE=$(TEST_SETTINGS) $(PY) -m pytest --cov-report=html --cov-report=term
