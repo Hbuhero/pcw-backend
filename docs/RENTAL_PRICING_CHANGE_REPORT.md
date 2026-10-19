@@ -54,8 +54,8 @@ Example negotiated item:
 
 ```json
 {
-  "equipmentUid": "<equipment UUID>",
-  "operatorUid": "<operator UUID>",
+  "equipmentUid": "<equipments UUID>",
+  "operatorUid": "<operators UUID>",
   "agreedRate": "175.00",
   "isRateNegotiated": true
 }
@@ -74,7 +74,7 @@ Availability uses current catalogue fields for price eligibility alongside downt
 ## Migration and data preservation
 
 1. [Rental migration 0003](../apps/rentals/migrations/0003_rental_item_agreed_rate.py) renames the snapshot column to `agreed_rate`, preserving stored amounts. It adds the flag as false for existing items, matching the previous catalogue-copy creation path, and adds a database nonnegative constraint. Imported/manual negotiations cannot be inferred retrospectively.
-2. [Equipment migration 0004](../apps/equipment/migrations/0004_remove_equipment_rate_history.py) copies each machine's effective nondeleted history rate at cutover into its catalogue columns. Where no history interval covers cutover, it retains existing catalogue values. It runs after the rental rename and then drops the history table.
+2. [Equipment migration 0004](../apps/equipments/migrations/0004_remove_equipment_rate_history.py) copies each machine's effective nondeleted history rate at cutover into its catalogue columns. Where no history interval covers cutover, it retains existing catalogue values. It runs after the rental rename and then drops the history table.
 3. [Work-category migration 0004](../apps/business_settings/migrations/0004_work_category_active_lifecycle.py) preserves legacy inactive states and deactivation timestamps, then removes the duplicate lifecycle column. Runtime category selection and output use `active`.
 
 **The migrations are unapplied and the historical dependency chain needs recovery.** The replaced customer/operator/equipment directories no longer contain their original migrations, while rental/workday/breakdown migrations still depend on their original names. No copies were found in Git history. Recover those migration files before applying migrations to an existing installation; customer/operator files belong under their new package paths while retaining their existing Django labels. Once recovered, reconcile any legacy customer/equipment lifecycle columns and the equipment index with the active-based model definitions.
@@ -97,7 +97,7 @@ Removing the history table discards its rows. Preserve a database backup/export 
 | --- | --- | --- |
 | High | [Business settings commands](../apps/business_settings/services.py) use uncalled `transaction.atomic` and positional field names in `save()`; [work-category mutations](../apps/business_settings/mutations.py) reference undefined variables. | Repair their contracts, transactions and validation. Currency setup through these commands is currently unreliable. |
 | High | [WorkCategory](../apps/business_settings/models.py) omits its migrated `code` and constraints. No shift references a category. | Reconcile the model/migration contract and decide whether categories should govern work targets. |
-| High | [Customer services](../apps/customer/services.py) validate optional empty contacts as required, ignore supplied identification references and overwrite the address with an omitted value during updates. | Align contact handling and partial updates with the rewritten input contract. |
+| High | [Customer services](../apps/customers/services.py) validate optional empty contacts as required, ignore supplied identification references and overwrite the address with an omitted value during updates. | Align contact handling and partial updates with the rewritten input contract. |
 | High | Catalogue currency is text; direct writes can bypass service currency and amount checks. | Consider a protected catalogue currency foreign key and a nonnegative catalogue-price database constraint; retain agreement snapshots. |
 | Medium | Catalogue edits lack a reviewed version. | Add optimistic concurrency to prevent stale edits overwriting newer prices. A supplied nonnegotiated agreed price already detects amount changes at agreement time. |
 | Medium | Operator assignments lack an open-interval uniqueness constraint; reopening an item restores equipment without a default operator assignment. | Enforce one open operator assignment per item and require a default operator when reopening. |

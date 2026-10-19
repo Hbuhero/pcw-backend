@@ -5,7 +5,7 @@ Fixture                What it gives you
 =====================  ======================================================
 ``make_user``          a factory for accounts (verified and active by default)
 ``user``               one ordinary signed-up person
-``admin``              a platform operator holding the system role
+``admin``              a platform operators holding the system role
 ``make_role``          a factory for roles holding the permissions you name
 ``grant``              give a user a permission (through a role made for it)
 ``gql``                run a GraphQL operation as a user, get the envelope back
@@ -91,7 +91,7 @@ def user(make_user):
 
 @pytest.fixture
 def admin(make_user, catalogue):
-    """A platform operator: System account type + the system role."""
+    """A platform operators: System account type + the system role."""
     from apps.rbac import selectors, services
     from apps.rbac.permissions import SYSTEM_ROLE_NAME
 

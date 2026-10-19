@@ -48,7 +48,7 @@ def _connection_and_sender(config=None):
             timeout=SMTP_TIMEOUT_SECONDS,
             fail_silently=False,
         )
-        # An operator-configured From name wins; otherwise the brand's, so a
+        # An operators-configured From name wins; otherwise the brand's, so a
         # bare address never reaches an inbox.
         address = config.from_email or config.username
         name = config.from_name or brand_context()["brand"].get("from_name", "")

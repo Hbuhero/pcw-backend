@@ -17,7 +17,7 @@ The enum is maintained by downtime commands; it is not an editable `saveEquipmen
 
 ## Registering and ending downtime
 
-[Equipment commands](../apps/equipment/services.py) authorize the actor and lock the equipment before writing a manual period. They save the period and synchronize its equipment's current status in one transaction.
+[Equipment commands](../apps/equipments/services.py) authorize the actor and lock the equipment before writing a manual period. They save the period and synchronize its equipment's current status in one transaction.
 
 - A period covers now when `started_at <= now` and its end is null or later than now.
 - A current period makes the status `UNAVAILABLE`.
@@ -30,7 +30,7 @@ Scheduled starts and ends can pass without another command. The existing Celery 
 
 ## Getting availability
 
-[availability_queryset](../apps/equipment/selectors.py) builds one annotated equipment query. [get_availability](../apps/equipment/selectors.py) limits that query to one equipment UID.
+[availability_queryset](../apps/equipments/selectors.py) builds one annotated equipment query. [get_availability](../apps/equipments/selectors.py) limits that query to one equipment UID.
 
 1. **Validate the interval.** Bounds must be timezone-aware, and an explicit end must be later than the start. The interval is `[from, until)`: start included, end excluded. An omitted end extends indefinitely.
 2. **Find overlapping downtime.** A period overlaps when its end is null or after `from`, and its start is before an explicit `until`.
@@ -85,6 +85,6 @@ Rental creation currently requests availability with no end, so scheduled future
 
 ## Delivery status
 
-[Migration 0005](../apps/equipment/migrations/0005_equipment_availability_status.py) adds the enum field, backfills current downtime and restricts stored values. It has not been applied; the missing historical migration parents described in the [pricing report](RENTAL_PRICING_CHANGE_REPORT.md) still require recovery.
+[Migration 0005](../apps/equipments/migrations/0005_equipment_availability_status.py) adds the enum field, backfills current downtime and restricts stored values. It has not been applied; the missing historical migration parents described in the [pricing report](RENTAL_PRICING_CHANGE_REPORT.md) still require recovery.
 
 Added [regression tests](../tests/test_equipment_availability.py) for overlapping blocks, scheduled boundaries, current API reads, historical windows, physical holds and breakdown readiness. Tests and validation commands were not run, as instructed.

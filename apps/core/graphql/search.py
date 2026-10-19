@@ -60,7 +60,7 @@ class GenericSpecificationSearch:
                 continue
 
             q = builder(field_name, field.field_value, field.field_values)
-            if q is None:  # operator needed values it didn't get
+            if q is None:  # operators needed values it didn't get
                 continue
 
             filters = (filters & q) if combine_and else (filters | q)

@@ -250,8 +250,8 @@ erDiagram
 
 | Area | Model source |
 | --- | --- |
-| Customers and operators | [Customer](../apps/customer/models.py), [Operator](../apps/operator/models.py) |
-| Equipment and downtime | [Equipment models](../apps/equipment/models.py) |
+| Customers and operators | [Customer](../apps/customers/models.py), [Operator](../apps/operators/models.py) |
+| Equipment and downtime | [Equipment models](../apps/equipments/models.py) |
 | Rentals and assignment history | [Rental models](../apps/rentals/models.py) |
 | Recorded work | [Workday models](../apps/workdays/models.py) |
 | Breakdowns and repairs | [Breakdown models](../apps/breakdowns/models.py) |

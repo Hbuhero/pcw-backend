@@ -37,7 +37,7 @@ class UserManager(BaseUserManager):
         extra_fields.setdefault("is_superuser", True)
         extra_fields.setdefault("is_active", True)
         extra_fields.setdefault("is_verified", True)
-        # Platform operator.
+        # Platform operators.
         extra_fields.setdefault("account_type", AccountTypeChoices.System.value)
 
         if extra_fields.get("is_staff") is not True:

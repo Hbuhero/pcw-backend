@@ -2,7 +2,7 @@
 
 Input DTOs (sent by the client):
     * :class:`PageableParam`  — page number, size, sort field & direction.
-    * :class:`SearchFieldsDto` — one search clause (field + operator + value(s)).
+    * :class:`SearchFieldsDto` — one search clause (field + operators + value(s)).
     * :class:`SearchDataDto`   — pageable params + a list of search clauses.
 
 Output:
