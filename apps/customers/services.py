@@ -6,7 +6,7 @@ from django.contrib.auth.models import AbstractBaseUser
 from django.db import transaction
 
 from apps.core.context import acting_as
-from apps.core.exceptions import DuplicateError, NotFoundError, PermissionDeniedError
+from apps.core.exceptions import DuplicateError, NotFoundError, PermissionDeniedError, ValidationError
 from apps.core.hooks import resolve_permissions
 from apps.core.validators import normalize_phone, validate_email_address, validate_person_name
 from apps.customers.models import Customer
@@ -27,9 +27,9 @@ def _get_customer(uid: UUID) -> Customer:
 
 def _unique_customer_phone(phone: str, exclude_pk: int | None = None):
     phone = normalize_phone(phone)
-    customers = Customer.objects.filter(phone=phone)
+    customers = Customer.all_objects.filter(phone=phone)
     if exclude_pk is not None:
-        customers.exclude(pk=exclude_pk)
+        customers = customers.exclude(pk=exclude_pk)
     if customers.exists():
         raise DuplicateError("Customer phone exists")
 
@@ -41,12 +41,16 @@ def create_customer(
     phone: str,
     email: str | None = "",
     address: str | None = "",
+    identification_reference: str | None = "",
 ) -> Customer:
     """Create an active customers with optional contact details."""
     _authorize(actor)
 
     name = validate_person_name(name, label="Customer name")
     email = validate_email_address(email) if email is not None else ""
+    identification_reference = (identification_reference or "").strip()
+    if len(identification_reference) > 120:
+        raise ValidationError("Customer reference cannot exceed 120 characters.")
     _unique_customer_phone(phone)
 
     customer = Customer(
@@ -54,6 +58,7 @@ def create_customer(
         phone=normalize_phone(phone),
         email=email,
         address=(address or "").strip(),
+        identification_reference=(identification_reference or "").strip(),
         created_by=actor,
     )
     customer.save()
@@ -69,6 +74,7 @@ def update_customer(
     email: str | None = None,
     address: str | None = None,
     active: bool | None = None,
+    identification_reference: str | None = None,
 ) -> Customer:
     """Update supplied fields; use empty text to clear optional contact details."""
     _authorize(actor)
@@ -77,12 +83,18 @@ def update_customer(
         customer = _get_customer(uid)
 
         customer.name = validate_person_name(name, label="Customer name")
-        _unique_customer_phone(phone)
+        _unique_customer_phone(phone, exclude_pk=customer.pk)
+        customer.phone = normalize_phone(phone)
 
         if email is not None:
             customer.email = validate_email_address(email)
 
-        customer.address = address
+        if address is not None:
+            customer.address = address.strip()
+        if identification_reference is not None:
+            if len(identification_reference.strip()) > 120:
+                raise ValidationError("Customer reference cannot exceed 120 characters.")
+            customer.identification_reference = identification_reference.strip()
 
         customer.updated_by = actor
         if active is not None:

@@ -1,5 +1,7 @@
 """Operator contact and active state commands."""
 
+from uuid import UUID
+
 from django.contrib.auth.models import AbstractBaseUser
 from django.db import transaction
 
@@ -16,20 +18,22 @@ def _authorize(actor: AbstractBaseUser) -> None:
         raise PermissionDeniedError("You cannot manage operators.")
 
 
-def create_operator(*, actor, name: str, phone: str) -> Operator:
+def create_operator(*, actor: AbstractBaseUser, name: str, phone: str | None = "") -> Operator:
     """Create an active operator contact."""
     _authorize(actor)
 
     row = Operator(
         name=validate_person_name(name, label="Operator name"),
-        phone=normalize_phone(phone),
+        phone=normalize_phone(phone) if phone else "",
         created_by=actor,
     )
     row.save()
     return row
 
 
-def update_operator(*, actor, uid: str, name: str, phone: str, active: bool | None = None) -> Operator:
+def update_operator(
+    *, actor: AbstractBaseUser, uid: UUID, name: str, phone: str | None = None, active: bool | None = None
+) -> Operator:
     """Update supplied contact fields and optionally change active state."""
     _authorize(actor)
 
@@ -41,7 +45,7 @@ def update_operator(*, actor, uid: str, name: str, phone: str, active: bool | No
         if name is not None:
             row.name = validate_person_name(name, label="Operator name")
         if phone is not None:
-            row.phone = normalize_phone(phone)
+            row.phone = normalize_phone(phone) if phone else ""
 
         row.updated_by = actor
         if active is not None:
@@ -56,14 +60,12 @@ def update_operator(*, actor, uid: str, name: str, phone: str, active: bool | No
     return row
 
 
-def delete_operator(actor, uid: str):
+def delete_operator(*, actor: AbstractBaseUser, uid: UUID) -> Operator:
+    """Retain operator history when removing a contact from the register."""
     _authorize(actor)
-
-    operator = Operator.objects.filter(uid=uid).first()
-    if not operator.exists():
-        raise NotFoundError("Operator not found", code=10200)
-
-    with transaction.atomic, acting_as(actor):
+    with transaction.atomic(), acting_as(actor):
+        operator = Operator.objects.select_for_update().filter(uid=uid).first()
+        if operator is None:
+            raise NotFoundError("Operator not found", code=10200)
         operator.delete()
-
-    return operator
+        return operator

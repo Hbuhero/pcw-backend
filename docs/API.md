@@ -5,6 +5,9 @@ How a client talks to this backend. The exhaustive schema is
 the conventions and lists the operations by module. Every operation's description
 in the schema names the permission it needs (`permissions=['…']`).
 
+Operational workflows, rollout requirements and deferred financial features are
+documented in [Operational modules](OPERATIONS.md).
+
 ## 1. Endpoints
 
 | Path | What |
@@ -211,34 +214,46 @@ status, and `EquipmentUnavailabilityType.isCurrent` identifies periods covering
 now. See the [availability walkthrough](EQUIPMENT_AVAILABILITY.md).
 
 ### Rentals (`rentals`)
-Queries: `rental`, `rentalsPageable`, `activeRentalsPageable`,
-`rentalItemsPageable`, `rentalAssignmentsPageable` (`can_view_rentals`). Mutations:
-`createRental` (`can_create_rental`), `updateRentalMetadata` (`can_edit_rental`),
-`addRentalItem` (`can_create_rental`), `assignRentalOperator`
-(`can_assign_rental_operator`), `replaceRentalEquipment`
-(`can_replace_rental_equipment`), `cancelRentalItem` (`can_cancel_rental`),
-`completeRentalItem` (`can_complete_rental`), `reopenRentalItem`
-(`can_reopen_rental`), `cancelRental` (`can_cancel_rental`), `completeRental`
-(`can_complete_rental`), `reopenRental` (`can_reopen_rental`),
-`releaseRentalEquipment` (`can_release_rental_equipment`). Rental creation
-accepts one or more items. Each item's `agreedRate` defaults to the equipment's
-current daily rate, with `isRateNegotiated: false`. Supply both `agreedRate` and
-`isRateNegotiated: true` for a negotiated price; the currency still comes from
-equipment. `addRentalItem` accepts the same terms. A different supplied rate
-requires the negotiated flag. Values must be finite, nonnegative, fit the
-currency precision and fit Decimal(18, 2). Zero is valid. Equipment/operator histories are exposed through
-the item's nested assignment collections; physical possession is released by
-equipment-assignment UID. State-changing writes take the expected rental
-version, and a payment-mode correction also supplies the expected billing
-revision. Repeating a replacement with a matching predecessor and payload
-returns its existing successor. Breakdown-driven replacements may include the
-incident UID and expected incident version; that successor is linked to the
-incident and does not change the rental item's agreed rate. Catalogue edits,
-equipment replacements and reopening preserve the agreed rate and negotiated
-flag. `RentalItemType` exposes `agreedRate` and `isRateNegotiated` in place of
-`dailyRateSnapshot`. The billing preview's `dailyRate` now reads `agreedRate`.
+Queries (`can_view_rentals`): `getRental`, `getRentalPageable`, `getRentalItem`,
+`getRentalItemPageable`, `getEquipmentAssignment`,
+`getEquipmentAssignmentPageable`, `getRentalSummary` and
+`getRentalCompletionReview`.
 
-### Work records and billing (`workdays`, `billing`)
+Mutations (`can_manage_rentals`): `createUpdateRental`, `cancelRental`,
+`releaseRentalEquipment` and `completeRental`. Replacement commands
+`replaceRentalEquipment` and `endRentalReplacement` require
+`can_replace_rental_equipment`. Completion and both replacement commands
+currently return integration-required code `10504`; their workday and breakdown
+rules belong to Phases 10–11.
+
+Omit `uid` from `createUpdateRental.input` to create an agreement; supply its UID
+to patch it. Creation requires customer, site name, period type, start date,
+operator payment mode and at least one equipment item. A fixed period also
+requires a planned end date. Items use `equipmentUid`, `agreedDailyRate` and
+`currencyCode`. An omitted or null creation price defaults to the current
+equipment price. Explicit zero is valid. If the catalogue has no price, the
+item remains unpriced and is flagged for resolution before billing. Currency
+must resolve to an active currency. A copied catalogue price cannot be
+relabeled in another currency; an explicitly supplied price may use one.
+
+Updates preserve omitted fields. Item patches identify existing items by
+`uid`; they cannot add/remove items or change original equipment. Explicit
+null price or currency updates are rejected. Catalogue edits do not alter
+stored agreements. There is no price history, billing revision or rental
+number sequence; references derive from the rental UUID.
+
+Rental creation locks equipment before allocating it. Future reservations
+block competing allocations without reporting a current physical hold.
+Cancellation ends working intervals; equipment already dispatched remains
+held until `releaseRentalEquipment` records its return. Planned end dates
+do not release equipment. A return also closes earlier unreleased intervals
+for the same item and machine.
+
+Agreed-price immutability after invoice finalisation is currently a placeholder
+comment in the central price-update operation. Phase 13 must enforce it under
+the rental lock. See [rental implementation notes](../apps/rentals/README.md).
+
+### Work records and billing (`workdays`, `billing`; later-phase integration)
 Queries: `workDays`, `workDay`, `workShift`, `unfinishedShiftGroups` and
 `billingPreview`, `completionReview` (`can_view_workdays`). Mutations:
 `recordWorkDay`, `updateWorkDay`, `addWorkShift`, `updateWorkShift`,
@@ -248,11 +263,12 @@ shifts retain the billed rental item and actual equipment assignment/operator
 for each contribution. DAY/NIGHT continuations point directly to one root group
 and share its expected-minute cap; only the aggregate is rounded. EXTENSION
 minutes pool per rental item across dates and equipment handovers. `billingPreview`
-is a live, provisional calculation tagged with `billingRevision`; work changes
-require the expected revision. `completionReview` identifies unfinished groups,
-which completion mutations require callers to acknowledge explicitly. Field
-payment confirmations are informational only, accepted only for `FIELD_DIRECT`,
-and do not create cash movements.
+will be a live, provisional calculation. The rental contract has no billing
+revision; finalisation must recalculate authoritative inputs under the rental
+lock. Workday closure and billing eligibility are not yet integrated with the
+new rental app. Its `getRentalCompletionReview` reports these missing
+integrations explicitly. Future field payment confirmations are informational
+only for `PAID_ON_SITE` and must not create cash movements.
 
 ### Breakdowns and repairs (`breakdowns`)
 Queries: `breakdown`, `breakdownsPageable`, `repairRecordsPageable`
@@ -316,4 +332,5 @@ requests / 15 min, 120 public-file lookups / min.
 
 `docs/schema.graphql` is regenerated by `make schema` and a test fails when it is
 stale — so every API change shows up as a diff in review. Clients can generate
-types from it.
+types from it. The operational module snapshot has been regenerated with system
+checks skipped. Tests and database migrations remain unrun.

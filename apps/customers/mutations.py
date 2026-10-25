@@ -23,6 +23,8 @@ class CreateUpdateCustomer(graphene.Mutation):
     @log_errors_and_warnings
     def mutate(cls, root, info, input):
         actor = current_user(info)
+        if "uid" in input and not Utils.empty_and_null_checker(input, ["uid"]):
+            return Response.build_response(code=9005, info=info)
         if not Utils.empty_and_null_checker(input, ["name", "phone"]) or not input.name.strip():
             return Response.build_response(code=9005, info=info)
 
@@ -33,7 +35,7 @@ class CreateUpdateCustomer(graphene.Mutation):
                 phone=input.phone,
                 email=input.email,
                 address=input.address,
-                active=input.active,
+                identification_reference=input.identification_reference,
             )
         else:
             customer = services.update_customer(
@@ -44,6 +46,7 @@ class CreateUpdateCustomer(graphene.Mutation):
                 email=input.email,
                 address=input.address,
                 active=input.active,
+                identification_reference=input.identification_reference,
             )
 
         return Response.build_response(code=9001, info=info, data=customer)

@@ -3,10 +3,10 @@ import graphene
 
 class CurrencyInput(graphene.InputObjectType):
     uid = graphene.UUID()
-    code = graphene.String()
-    name = graphene.String()
+    code = graphene.String(required=True)
+    name = graphene.String(required=True)
     symbol = graphene.String()
-    decimal_places = graphene.Int()
+    decimal_places = graphene.Int(required=True)
 
 
 class CurrencyFilterInput(graphene.InputObjectType):
@@ -17,7 +17,7 @@ class CurrencyFilterInput(graphene.InputObjectType):
 
 class WorkCategoryInput(graphene.InputObjectType):
     uid = graphene.UUID()
-    name = graphene.String()
+    name = graphene.String(required=True)
     minimum_base_minutes = graphene.Int()
     maximum_base_minutes = graphene.Int()
 

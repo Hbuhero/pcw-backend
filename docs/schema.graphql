@@ -1,5 +1,52 @@
 """The unified root query, composed from every app's Query."""
 type Query {
+  getDashboardSummary(workDate: Date!): DashboardSummaryResponse
+  getDashboardActiveRentalPageable(searchDto: SearchDataDto!): RentalPageResponse
+  getDashboardRecentWorkPageable(workDate: Date!, searchDto: SearchDataDto!): WorkEntryPageResponse
+  getDashboardAttentionPageable(kind: String!, workDate: Date!, searchDto: SearchDataDto!): DashboardAttentionTypePageResponse
+  getMaintenanceTask(uid: UUID!): MaintenanceTaskResponse
+  getMaintenanceTaskPageable(searchDto: SearchDataDto!, filters: MaintenanceFilterInput): MaintenanceTaskPageResponse
+  getMaintenanceSummary(filters: MaintenanceFilterInput): MaintenanceSummaryResponse
+  getMaintenanceHistoryPageable(uid: UUID!, searchDto: SearchDataDto!): AuditLogPageResponse
+  getMaintenanceAssigneePageable(searchDto: SearchDataDto!, search: String): MaintenanceAssigneeTypePageResponse
+  getBreakdownAssignmentPageable(uid: UUID!, searchDto: SearchDataDto!): EquipmentAssignmentPageResponse
+  getBreakdownSummary(filters: BreakdownFilterInput): BreakdownSummaryResponse
+  getBreakdown(uid: UUID!): BreakdownResponse
+  getBreakdownPageable(searchDto: SearchDataDto!, filters: BreakdownFilterInput): BreakdownIncidentPageResponse
+  getEligibleBreakdownPageable(itemUid: UUID!, workDate: Date!, searchDto: SearchDataDto!): BreakdownIncidentPageResponse
+  getRepairUpdatePageable(breakdownUid: UUID!, searchDto: SearchDataDto!): RepairUpdatePageResponse
+  getRepairUpdate(uid: UUID!): RepairUpdateResponse
+  getWorkContinuationContext(breakdownUid: UUID!): BreakdownResponse
+  getWorkEntry(uid: UUID!): WorkEntryResponse
+  getWorkEntryPageable(searchDto: SearchDataDto!, filters: WorkFilterInput): WorkEntryPageResponse
+  getWorkEntryExportPageable(searchDto: SearchDataDto!, filters: WorkFilterInput): WorkEntryPageResponse
+  getPlannedWorkDay(uid: UUID!): PlannedWorkDayResponse
+  getPlannedWorkDayPageable(searchDto: SearchDataDto!, rentalUid: UUID): PlannedWorkDayPageResponse
+  getMissingWorkLogPageable(workDate: Date!, searchDto: SearchDataDto!, filters: WorkFilterInput): MissingWorkLogTypePageResponse
+  getDailyWorkSummary(workDate: Date!, rentalUid: UUID, filters: WorkFilterInput): DailyWorkSummaryResponse
+  getRental(uid: UUID!): RentalResponse
+  getRentalPageable(filters: RentalFilterInput, searchDto: SearchDataDto!): RentalPageResponse
+  getRentalItem(uid: UUID!): RentalItemResponse
+  getRentalItemPageable(rentalUid: UUID!, searchDto: SearchDataDto!): RentalItemPageResponse
+  getEquipmentAssignment(uid: UUID!): EquipmentAssignmentResponse
+  getEquipmentAssignmentPageable(itemUid: UUID!, searchDto: SearchDataDto!, workDate: Date): EquipmentAssignmentPageResponse
+  getRentalSummary(filters: RentalFilterInput): RentalSummaryResponse
+  getRentalCompletionReview(uid: UUID!, completedOn: Date!): RentalCompletionReviewResponse
+  getCurrency(uid: UUID!): CurrencyResponse
+  getCurrencyPageable(searchDto: SearchDataDto!, filters: CurrencyFilterInput): CurrencyPageResponse
+  getWorkCategory(uid: UUID!): WorkCategoryResponse
+  getWorkCategoryPageable(searchDto: SearchDataDto!, filters: WorkCategoryFilterInput): WorkCategoryPageResponse
+  getOperator(uid: UUID!): OperatorResponse
+  getOperatorPageable(searchDto: SearchDataDto!, filters: OperatorFilterInput): OperatorPageResponse
+  getEquipment(uid: UUID!): EquipmentResponse
+  getEquipmentPageable(searchDto: SearchDataDto!, filters: EquipmentFilterInput): EquipmentPageResponse
+  getEquipmentUnavailability(uid: UUID!): EquipmentUnavailabilityResponse
+  getEquipmentUnavailabilityPageable(equipmentUid: UUID!, dateFrom: DateTime, dateTo: DateTime, searchDto: SearchDataDto!): EquipmentUnavailabilityPageResponse
+  getEquipmentAvailability(equipmentUid: UUID!, from: DateTime!, until: DateTime): EquipmentAvailabilityResponse
+  getEquipmentAvailabilityPageable(from: DateTime!, until: DateTime, filters: EquipmentFilterInput, searchDto: SearchDataDto!): EquipmentAvailabilityTypePageResponse
+  getCustomer(uid: UUID!): CustomerResponse
+  getCustomerPageable(searchDto: SearchDataDto!, filters: CustomerFilterInput): CustomerPageResponse
+
   """Paginated, searchable workflows. permissions=['can_view_workflows']"""
   getWorkflowsPageable(searchDto: SearchDataDto!, filtering: WorkflowFilterInput): WorkflowPageResponse
 
@@ -224,6 +271,976 @@ type Query {
   getRegistrationStatus: RegistrationStatusResponse
 }
 
+type DashboardSummaryResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: DashboardSummaryType
+  dataList: [DashboardSummaryType]
+}
+
+type DashboardSummaryType {
+  activeRentals: Int
+  workingEquipment: Int
+  missingLogs: Int
+  availableEquipment: Int
+  heldEquipment: Int
+  unavailableEquipment: Int
+  openBreakdowns: Int
+  overdueMaintenance: Int
+}
+
+"""
+The `Date` scalar type represents a Date
+value as specified by
+[iso8601](https://en.wikipedia.org/wiki/ISO_8601).
+"""
+scalar Date
+
+type RentalPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [RentalType]
+  page: PageObject
+}
+
+type RentalType {
+  uid: UUID!
+  createdAt: DateTime!
+  updatedAt: DateTime
+  reference: String!
+  siteName: String!
+  siteAddress: String!
+  periodType: RentalPeriodChoices
+  startDate: Date!
+  plannedEndDate: Date
+  status: RentalStatusChoices
+  operatorPaymentMode: OperatorPaymentModeChoices
+  notes: String!
+  completedOn: Date
+  completedAt: DateTime
+  cancelledAt: DateTime
+  cancellationReason: String!
+  missingEquipmentLogs: Int
+  workLogState: String
+  customerUid: UUID
+  customerName: String
+  items: [RentalItemType!]
+  createdByName: String
+  updatedByName: String
+}
+
+"""
+Leverages the internal Python implementation of UUID (uuid.UUID) to provide native UUID objects
+in fields, resolvers and input.
+"""
+scalar UUID
+
+"""
+The `DateTime` scalar type represents a DateTime
+value as specified by
+[iso8601](https://en.wikipedia.org/wiki/ISO_8601).
+"""
+scalar DateTime
+
+"""An enumeration."""
+enum RentalPeriodChoices {
+  OPEN_ENDED
+  FIXED
+}
+
+"""An enumeration."""
+enum RentalStatusChoices {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+"""An enumeration."""
+enum OperatorPaymentModeChoices {
+  THROUGH_COMPANY
+  PAID_ON_SITE
+}
+
+type RentalItemType {
+  uid: UUID!
+  createdAt: DateTime!
+  updatedAt: DateTime
+  agreedDailyRate: Decimal
+  rentalUid: UUID
+  originalEquipmentUid: UUID
+  equipmentCode: String
+  equipmentName: String
+  currencyCode: String
+  missingPrice: Boolean
+}
+
+"""The `Decimal` scalar type represents a python Decimal."""
+scalar Decimal
+
+type PageObject {
+  number: Int
+  hasNextPage: Boolean
+  hasPreviousPage: Boolean
+  currentPageNumber: Int
+  nextPageNumber: Int
+  previousPageNumber: Int
+  numberOfPages: Int
+  itemsPerPage: Int
+  totalElements: Int
+  pagesNumberArray: [Int]
+}
+
+input SearchDataDto {
+  pageableParam: PageableParam!
+  searchCombinationType: SearchCombinationType
+  searchFields: [SearchFieldsDto]
+}
+
+input PageableParam {
+  """1-based page number"""
+  pageNumber: Int!
+
+  """Page size"""
+  itemsPerPage: Int!
+
+  """Field to sort by"""
+  sortBy: String = "id"
+
+  """ASC or DESC"""
+  sortDirection: String = "DESC"
+}
+
+"""An enumeration."""
+enum SearchCombinationType {
+  AND
+  OR
+}
+
+input SearchFieldsDto {
+  fieldName: String!
+  searchType: SearchOperationType!
+  fieldValue: String
+  fieldValues: [String]
+}
+
+"""An enumeration."""
+enum SearchOperationType {
+  Equals
+  NotEqual
+  GreaterThan
+  GreaterThanEqual
+  LessThan
+  LessThanEqual
+  Between
+  Like
+  NotLike
+  In
+  NotIn
+  IsNull
+  IsNotNull
+}
+
+type WorkEntryPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [WorkEntryType]
+  page: PageObject
+}
+
+type WorkEntryType {
+  uid: UUID!
+  createdAt: DateTime!
+  updatedAt: DateTime
+  workDate: Date!
+  mode: WorkdaysWorkEntryModeChoices!
+  actualBaseMinutes: Int!
+  actualExtensionMinutes: Int!
+  notes: String!
+  voidedAt: DateTime
+  voidReason: String!
+  correctionReason: String!
+  plannedWorkDayUid: UUID
+  plannedDate: Date
+  rentalUid: UUID
+  rentalReference: String
+  customerName: String
+  itemUid: UUID
+  originalEquipmentUid: UUID
+  originalEquipmentCode: String
+  actualEquipmentUid: UUID
+  actualEquipmentCode: String
+  assignmentUid: UUID
+  operatorUid: UUID
+  operatorName: String
+  categoryUid: UUID
+  categoryName: String
+  expectedExtensionMinutes: Int
+  expectedComplete: Boolean
+  incidentUid: UUID
+  rootUid: UUID
+  correctionActor: String
+}
+
+"""An enumeration."""
+enum WorkdaysWorkEntryModeChoices {
+  """NORMAL"""
+  NORMAL
+
+  """BREAKDOWN"""
+  BREAKDOWN
+
+  """RESUME"""
+  RESUME
+}
+
+type DashboardAttentionTypePageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [DashboardAttentionType]
+  page: PageObject
+}
+
+type DashboardAttentionType {
+  uid: UUID
+  label: String
+  date: String
+  destination: String
+}
+
+type MaintenanceTaskResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: MaintenanceTaskType
+  dataList: [MaintenanceTaskType]
+}
+
+type MaintenanceTaskType {
+  uid: UUID!
+  createdAt: DateTime!
+  updatedAt: DateTime
+  reference: String!
+  taskType: MaintenanceMaintenanceTaskTaskTypeChoices!
+  title: String!
+  dueDate: Date!
+  notes: String!
+  status: MaintenanceMaintenanceTaskStatusChoices!
+  startedAt: DateTime
+  completedAt: DateTime
+  cancelledAt: DateTime
+  cancellationReason: String!
+  performedWork: String!
+  costAmount: Decimal
+  equipmentUid: UUID
+  equipmentCode: String
+  equipmentName: String
+  assigneeUid: UUID
+  assigneeName: String
+  breakdownUid: UUID
+  currencyCode: String
+}
+
+"""An enumeration."""
+enum MaintenanceMaintenanceTaskTaskTypeChoices {
+  """INSPECTION"""
+  INSPECTION
+
+  """SERVICE"""
+  SERVICE
+
+  """REPAIR"""
+  REPAIR
+
+  """OTHER"""
+  OTHER
+}
+
+"""An enumeration."""
+enum MaintenanceMaintenanceTaskStatusChoices {
+  """SCHEDULED"""
+  SCHEDULED
+
+  """IN_PROGRESS"""
+  IN_PROGRESS
+
+  """COMPLETED"""
+  COMPLETED
+
+  """CANCELLED"""
+  CANCELLED
+}
+
+type MaintenanceTaskPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [MaintenanceTaskType]
+  page: PageObject
+}
+
+input MaintenanceFilterInput {
+  equipmentUid: UUID
+  assigneeUid: UUID
+  taskType: String
+  status: String
+  dueDate: Date
+  search: String
+  overdue: Boolean
+}
+
+type MaintenanceSummaryResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: MaintenanceSummaryType
+  dataList: [MaintenanceSummaryType]
+}
+
+type MaintenanceSummaryType {
+  overdue: Int
+  dueSoon: Int
+  inProgress: Int
+}
+
+type AuditLogPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [AuditLogType]
+  page: PageObject
+}
+
+type AuditLogType {
+  uid: UUID!
+  actorEmail: String!
+  actorName: String!
+  action: AuditActionChoices
+
+  """Model label, e.g. "users.User"."""
+  entity: String!
+  appLabel: String!
+  modelName: String!
+  objectUid: UUID
+  objectPk: String!
+  objectRepr: String!
+  changes: GenericScalar
+  requestId: String!
+  ipAddress: String
+  userAgent: String!
+  createdAt: DateTime!
+  actorUid: UUID
+}
+
+"What happened to the audited record.\n\n    ``SoftDeleted`` / ``Restored`` / ``Deactivated`` / ``Activated`` are\n    classified out of the field diff (the ``deleted`` / ``active`` flags on\n    :class:`~apps.core.models.BaseModel`) so the trail reads as intent, not as\n    an opaque boolean flip. ``Deleted`` is a *hard* delete (rare by design).\n    "
+enum AuditActionChoices {
+  Created
+  Updated
+  SoftDeleted
+  Restored
+  Deactivated
+  Activated
+  Deleted
+}
+
+"""
+The `GenericScalar` scalar type represents a generic
+GraphQL scalar value that could be:
+String, Boolean, Int, Float, List or Object.
+"""
+scalar GenericScalar
+
+type MaintenanceAssigneeTypePageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [MaintenanceAssigneeType]
+  page: PageObject
+}
+
+type MaintenanceAssigneeType {
+  uid: UUID
+  name: String
+}
+
+type EquipmentAssignmentPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [EquipmentAssignmentType]
+  page: PageObject
+}
+
+type EquipmentAssignmentType {
+  uid: UUID!
+  createdAt: DateTime!
+  updatedAt: DateTime
+  effectiveFrom: DateTime!
+  effectiveUntil: DateTime
+  equipmentReleasedAt: DateTime
+  reason: String!
+  endNotes: String!
+  rentalUid: UUID
+  itemUid: UUID
+  equipmentUid: UUID
+  equipmentCode: String
+  replacesAssignmentUid: UUID
+  breakdownUid: UUID
+  originalEquipmentUid: UUID
+  originalEquipmentCode: String
+  equipmentName: String
+}
+
+type BreakdownSummaryResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: BreakdownSummaryType
+  dataList: [BreakdownSummaryType]
+}
+
+type BreakdownSummaryType {
+  open: Int
+  awaiting: Int
+  replacements: Int
+  interrupted: Int
+}
+
+input BreakdownFilterInput {
+  rentalUid: UUID
+  itemUid: UUID
+  equipmentUid: UUID
+  repairStatus: String
+  search: String
+  needsReadiness: Boolean
+  occurredDate: Date
+  replacement: String
+}
+
+type BreakdownResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: BreakdownType
+  dataList: [BreakdownType]
+}
+
+type BreakdownType {
+  uid: UUID!
+  reference: String!
+  occurredAt: DateTime!
+  description: String!
+  repairStatus: BreakdownsBreakdownIncidentRepairStatusChoices!
+  repairCompletedAt: DateTime
+  readyForWorkAt: DateTime
+  correctionReason: String!
+  actualMinutes: Int
+  equipmentUid: UUID
+  equipmentCode: String
+  equipmentName: String
+  rentalUid: UUID
+  itemUid: UUID
+  rootUid: UUID
+  plannedWorkDayUid: UUID
+  expectedCategoryUid: UUID
+  expectedCategoryName: String
+  expectedExtensionMinutes: Int
+  expectedComplete: Boolean
+}
+
+"""An enumeration."""
+enum BreakdownsBreakdownIncidentRepairStatusChoices {
+  """OPEN"""
+  OPEN
+
+  """UNDER_REPAIR"""
+  UNDER_REPAIR
+
+  """REPAIRED"""
+  REPAIRED
+}
+
+type BreakdownIncidentPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [BreakdownType]
+  page: PageObject
+}
+
+type RepairUpdatePageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [RepairUpdateType]
+  page: PageObject
+}
+
+type RepairUpdateType {
+  uid: UUID!
+  performedAt: DateTime!
+  resultingStatus: BreakdownsRepairUpdateResultingStatusChoices!
+  description: String!
+  costAmount: Decimal
+  breakdownUid: UUID
+  currencyCode: String
+  author: String
+}
+
+"""An enumeration."""
+enum BreakdownsRepairUpdateResultingStatusChoices {
+  """OPEN"""
+  OPEN
+
+  """UNDER_REPAIR"""
+  UNDER_REPAIR
+
+  """REPAIRED"""
+  REPAIRED
+}
+
+type RepairUpdateResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: RepairUpdateType
+  dataList: [RepairUpdateType]
+}
+
+type WorkEntryResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: WorkEntryType
+  dataList: [WorkEntryType]
+}
+
+input WorkFilterInput {
+  uid: UUID
+  workDate: Date
+  rentalUid: UUID
+  itemUid: UUID
+  plannedWorkDayUid: UUID
+  equipmentUid: UUID
+  operatorUid: UUID
+  categoryUid: UUID
+  mode: String
+  search: String
+  includeVoided: Boolean = false
+}
+
+type PlannedWorkDayResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: PlannedWorkDayType
+  dataList: [PlannedWorkDayType]
+}
+
+type PlannedWorkDayType {
+  uid: UUID!
+  plannedDate: Date!
+  expectedExtensionMinutes: Int!
+  completedAt: DateTime
+  itemUid: UUID
+  categoryUid: UUID
+  categoryName: String
+  actualBaseMinutes: Int
+  actualExtensionMinutes: Int
+}
+
+type PlannedWorkDayPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [PlannedWorkDayType]
+  page: PageObject
+}
+
+type MissingWorkLogTypePageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [MissingWorkLogType]
+  page: PageObject
+}
+
+type MissingWorkLogType {
+  unfinishedBreakdownUid: UUID
+  uid: UUID
+  rentalUid: UUID
+  rentalReference: String
+  customerName: String
+  itemUid: UUID
+  originalEquipmentUid: UUID
+  originalEquipmentCode: String
+  actualEquipmentUid: UUID
+  actualEquipmentCode: String
+  assignmentUid: UUID
+}
+
+type DailyWorkSummaryResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: DailyWorkSummaryType
+  dataList: [DailyWorkSummaryType]
+}
+
+type DailyWorkSummaryType {
+  total: Int
+  missing: Int
+  logged: Int
+  baseMinutes: Int
+  extensionMinutes: Int
+  operators: Int
+  workingEquipment: Int
+}
+
+type RentalResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: RentalType
+  dataList: [RentalType]
+}
+
+input RentalFilterInput {
+  uid: UUID
+  customerUid: UUID
+  equipmentUid: UUID
+  search: String
+  status: RentalStatusChoices
+  periodType: RentalPeriodChoices
+  dateFrom: Date
+  dateTo: Date
+  missingPrice: Boolean
+}
+
+type RentalItemResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: RentalItemType
+  dataList: [RentalItemType]
+}
+
+type RentalItemPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [RentalItemType]
+  page: PageObject
+}
+
+type EquipmentAssignmentResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: EquipmentAssignmentType
+  dataList: [EquipmentAssignmentType]
+}
+
+type RentalSummaryResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: RentalSummaryType
+  dataList: [RentalSummaryType]
+}
+
+type RentalSummaryType {
+  activeItems: Int
+  endingSoon: Int
+  missingLogs: Int
+  total: Int!
+  active: Int!
+  completed: Int!
+  cancelled: Int!
+  rentalsWithMissingPrices: Int!
+  itemsWithMissingPrices: Int!
+}
+
+type RentalCompletionReviewResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: RentalCompletionReviewType
+  dataList: [RentalCompletionReviewType]
+}
+
+type RentalCompletionReviewType {
+  rentalUid: UUID!
+  completedOn: Date!
+  canComplete: Boolean!
+  blockers: [RentalCompletionBlockerType!]!
+  missingPriceItemUids: [UUID!]!
+}
+
+type RentalCompletionBlockerType {
+  code: String!
+  message: String!
+}
+
+type CurrencyResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: CurrencyType
+  dataList: [CurrencyType]
+}
+
+type CurrencyType {
+  uid: UUID!
+  createdAt: DateTime!
+  updatedAt: DateTime
+  active: Boolean!
+  code: String!
+  name: String!
+  symbol: String!
+  decimalPlaces: Int!
+  createdByName: String
+  updatedByName: String
+}
+
+type CurrencyPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [CurrencyType]
+  page: PageObject
+}
+
+input CurrencyFilterInput {
+  uid: UUID
+  search: String
+  includeInactive: Boolean = false
+}
+
+type WorkCategoryResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: WorkCategoryType
+  dataList: [WorkCategoryType]
+}
+
+type WorkCategoryType {
+  uid: UUID!
+  createdAt: DateTime!
+  updatedAt: DateTime
+  active: Boolean!
+  name: String!
+  minimumBaseMinutes: Int
+  maximumBaseMinutes: Int
+}
+
+type WorkCategoryPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [WorkCategoryType]
+  page: PageObject
+}
+
+input WorkCategoryFilterInput {
+  uid: UUID
+  search: String
+  includeInactive: Boolean = false
+}
+
+type OperatorResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: OperatorType
+  dataList: [OperatorType]
+}
+
+type OperatorType {
+  uid: UUID!
+  createdAt: DateTime!
+  updatedAt: DateTime
+  active: Boolean!
+  deactivatedAt: DateTime
+  name: String!
+  phone: String!
+  createdByName: String
+  updatedByName: String
+}
+
+type OperatorPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [OperatorType]
+  page: PageObject
+}
+
+input OperatorFilterInput {
+  uid: UUID
+  search: String
+  includeInactive: Boolean = false
+}
+
+type EquipmentResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: EquipmentType
+  dataList: [EquipmentType]
+}
+
+type EquipmentType {
+  uid: UUID!
+  createdAt: DateTime!
+  updatedAt: DateTime
+  active: Boolean!
+  code: String!
+  name: String!
+  description: String!
+  availabilityStatus: EquipmentAvailabilityStatusChoices
+  dailyRate: Decimal
+  currency: String
+  createdByName: String
+  updatedByName: String
+}
+
+"""An enumeration."""
+enum EquipmentAvailabilityStatusChoices {
+  AVAILABLE
+  UNAVAILABLE
+}
+
+type EquipmentPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [EquipmentType]
+  page: PageObject
+}
+
+input EquipmentFilterInput {
+  uid: UUID
+  search: String
+  currencyCode: String
+  missingRate: Boolean
+
+  """
+  Filter by operational status at the current time or over the requested availability interval.
+  """
+  availabilityStatus: EquipmentAvailabilityStatusChoices
+  includeInactive: Boolean = false
+}
+
+type EquipmentUnavailabilityResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: EquipmentUnavailabilityType
+  dataList: [EquipmentUnavailabilityType]
+}
+
+type EquipmentUnavailabilityType {
+  uid: UUID!
+  createdAt: DateTime!
+  updatedAt: DateTime
+  startedAt: DateTime!
+  endedAt: DateTime
+  reason: String!
+  notes: String!
+  endReason: String!
+  equipmentUid: UUID
+  equipmentCode: String
+  incidentUid: UUID
+  isCurrent: Boolean
+}
+
+type EquipmentUnavailabilityPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [EquipmentUnavailabilityType]
+  page: PageObject
+}
+
+type EquipmentAvailabilityResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: EquipmentAvailabilityType
+  dataList: [EquipmentAvailabilityType]
+}
+
+type EquipmentAvailabilityType {
+  equipmentUid: UUID
+  code: String
+  name: String
+  evaluatedAt: DateTime
+  availabilityStatus: EquipmentAvailabilityStatusChoices
+  operationallyReady: Boolean
+  physicallyHeld: Boolean
+  assigned: Boolean
+  committed: Boolean
+  commitmentRentalNumber: String
+  availableForAssignment: Boolean
+  currentUnavailabilityReason: String
+  currentRentalNumber: String
+  currentRentalItemUid: UUID
+  currentEquipmentAssignmentUid: UUID
+  hasRate: Boolean
+  rateSelectable: Boolean
+  active: Boolean
+}
+
+type EquipmentAvailabilityTypePageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [EquipmentAvailabilityType]
+  page: PageObject
+}
+
+type CustomerResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: CustomerType
+  dataList: [CustomerType]
+}
+
+type CustomerType {
+  uid: UUID!
+  createdAt: DateTime!
+  updatedAt: DateTime
+  active: Boolean!
+  deleted: Boolean!
+  name: String!
+  phone: String!
+  email: String!
+  address: String!
+  identificationReference: String!
+  createdByName: String
+  updatedByName: String
+}
+
+type CustomerPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [CustomerType]
+  page: PageObject
+}
+
+input CustomerFilterInput {
+  uid: UUID
+  search: String
+  includeInactive: Boolean = false
+}
+
 type WorkflowPageResponse {
   status: Boolean
   code: Int
@@ -250,19 +1267,6 @@ type WorkflowType {
   stepCount: Int
   steps: [WorkflowStepType]
 }
-
-"""
-Leverages the internal Python implementation of UUID (uuid.UUID) to provide native UUID objects
-in fields, resolvers and input.
-"""
-scalar UUID
-
-"""
-The `DateTime` scalar type represents a DateTime
-value as specified by
-[iso8601](https://en.wikipedia.org/wiki/ISO_8601).
-"""
-scalar DateTime
 
 """An enumeration."""
 enum WorkflowStatusChoices {
@@ -361,69 +1365,6 @@ type PermissionGroupType {
   name: String!
   description: String!
   permissions: [PermissionType]
-}
-
-type PageObject {
-  number: Int
-  hasNextPage: Boolean
-  hasPreviousPage: Boolean
-  currentPageNumber: Int
-  nextPageNumber: Int
-  previousPageNumber: Int
-  numberOfPages: Int
-  itemsPerPage: Int
-  totalElements: Int
-  pagesNumberArray: [Int]
-}
-
-input SearchDataDto {
-  pageableParam: PageableParam!
-  searchCombinationType: SearchCombinationType
-  searchFields: [SearchFieldsDto]
-}
-
-input PageableParam {
-  """1-based page number"""
-  pageNumber: Int!
-
-  """Page size"""
-  itemsPerPage: Int!
-
-  """Field to sort by"""
-  sortBy: String = "id"
-
-  """ASC or DESC"""
-  sortDirection: String = "DESC"
-}
-
-"""An enumeration."""
-enum SearchCombinationType {
-  AND
-  OR
-}
-
-input SearchFieldsDto {
-  fieldName: String!
-  searchType: SearchOperationType!
-  fieldValue: String
-  fieldValues: [String]
-}
-
-"""An enumeration."""
-enum SearchOperationType {
-  Equals
-  NotEqual
-  GreaterThan
-  GreaterThanEqual
-  LessThan
-  LessThanEqual
-  Between
-  Like
-  NotLike
-  In
-  NotIn
-  IsNull
-  IsNotNull
 }
 
 input WorkflowFilterInput {
@@ -681,13 +1622,6 @@ type SystemSettingType {
   public: Boolean
 }
 
-"""
-The `GenericScalar` scalar type represents a generic
-GraphQL scalar value that could be:
-String, Boolean, Int, Float, List or Object.
-"""
-scalar GenericScalar
-
 type PublicSettingsResponse {
   status: Boolean
   code: Int
@@ -859,46 +1793,6 @@ type AttachmentResponse {
   message: String
   data: AttachmentType
   dataList: [AttachmentType]
-}
-
-type AuditLogPageResponse {
-  status: Boolean
-  code: Int
-  message: String
-  content: [AuditLogType]
-  page: PageObject
-}
-
-type AuditLogType {
-  uid: UUID!
-  actorEmail: String!
-  actorName: String!
-  action: AuditActionChoices
-
-  """Model label, e.g. "users.User"."""
-  entity: String!
-  appLabel: String!
-  modelName: String!
-  objectUid: UUID
-  objectPk: String!
-  objectRepr: String!
-  changes: GenericScalar
-  requestId: String!
-  ipAddress: String
-  userAgent: String!
-  createdAt: DateTime!
-  actorUid: UUID
-}
-
-"What happened to the audited record.\n\n    ``SoftDeleted`` / ``Restored`` / ``Deactivated`` / ``Activated`` are\n    classified out of the field diff (the ``deleted`` / ``active`` flags on\n    :class:`~apps.core.models.BaseModel`) so the trail reads as intent, not as\n    an opaque boolean flip. ``Deleted`` is a *hard* delete (rare by design).\n    "
-enum AuditActionChoices {
-  Created
-  Updated
-  SoftDeleted
-  Restored
-  Deactivated
-  Activated
-  Deleted
 }
 
 input AuditLogFilterInput {
@@ -1418,13 +2312,6 @@ enum UsersUserGenderChoices {
   FEMALE
 }
 
-"""
-The `Date` scalar type represents a Date
-value as specified by
-[iso8601](https://en.wikipedia.org/wiki/ISO_8601).
-"""
-scalar Date
-
 """An enumeration."""
 enum AccountTypeChoices {
   System
@@ -1797,6 +2684,84 @@ type RegistrationStatusType {
 
 """The unified root mutation, composed from every app's Mutation."""
 type Mutation {
+  createUpdateMaintenanceTask(input: MaintenanceTaskInput!): MaintenanceTaskResponse
+  startMaintenance(input: MaintenanceTransitionInput!): MaintenanceTaskResponse
+  completeMaintenance(input: MaintenanceTransitionInput!): MaintenanceTaskResponse
+  cancelMaintenance(input: MaintenanceTransitionInput!): MaintenanceTaskResponse
+  recordRepairUpdate(input: RepairUpdateInput!): BreakdownResponse
+  markRepairCompleted(input: RepairUpdateInput!): BreakdownResponse
+  markEquipmentReady(input: BreakdownLifecycleInput!): BreakdownResponse
+  reopenBreakdown(input: BreakdownLifecycleInput!): BreakdownResponse
+  correctBreakdown(input: CorrectBreakdownInput!): BreakdownResponse
+  createUpdatePlannedWorkDay(input: PlannedWorkDayInput!): PlannedWorkDayResponse
+  createUpdateWorkEntry(input: WorkEntryInput!): WorkEntryResponse
+  completePlannedWorkDay(input: PlanCompletionInput!): PlannedWorkDayResponse
+  reopenPlannedWorkDay(input: PlanCompletionInput!): PlannedWorkDayResponse
+  voidWorkEntry(input: VoidWorkEntryInput!): WorkEntryResponse
+  extendRental(input: ExtendRentalInput!): RentalResponse
+
+  """Create or update a rental. permissions=['can_manage_rentals']"""
+  createUpdateRental(input: RentalInput!): RentalResponse
+
+  """Cancel before work. permissions=['can_manage_rentals']"""
+  cancelRental(input: CancelRentalInput!): RentalResponse
+
+  """Requires Phase 10 closure checks. permissions=['can_manage_rentals']"""
+  completeRental(input: CompleteRentalInput!): RentalResponse
+
+  """Record a physical return. permissions=['can_manage_rentals']"""
+  releaseRentalEquipment(input: ReleaseRentalEquipmentInput!): EquipmentAssignmentResponse
+
+  """
+  Requires Phase 11 incident integration. permissions=['can_replace_rental_equipment']
+  """
+  replaceRentalEquipment(input: ReplaceRentalEquipmentInput!): EquipmentAssignmentResponse
+
+  """
+  Requires Phase 11 readiness checks. permissions=['can_replace_rental_equipment']
+  """
+  endRentalReplacement(input: EndRentalReplacementInput!): EquipmentAssignmentResponse
+
+  """Create or update a currency. permissions=['can_manage_currencies']"""
+  saveCurrency(input: CurrencyInput!): CurrencyResponse
+
+  """Deactivate a currency. permissions=['can_manage_currencies']"""
+  deactivateCurrency(uid: UUID!): CurrencyResponse
+
+  """
+  Create or update a work category. permissions=['can_manage_work_categories']
+  """
+  saveWorkCategory(input: WorkCategoryInput!): WorkCategoryResponse
+
+  """Archive a work category. permissions=['can_manage_work_categories']"""
+  archiveWorkCategory(uid: UUID!): WorkCategoryResponse
+
+  """Create or update an operators. permissions=['can_manage_operators']"""
+  createUpdateOperator(input: OperatorInput!): OperatorResponse
+
+  """Delete operators. permissions=['can_manage_operators']"""
+  deleteOperator(uid: UUID!): OperatorResponse
+
+  """Create or update equipments. permissions=['can_manage_equipments']"""
+  createUpdateEquipment(input: EquipmentInput!): EquipmentResponse
+
+  """
+  Create or correct a manual block. permissions=['can_manage_equipments']
+  """
+  createUpdateEquipmentUnavailability(input: EquipmentUnavailabilityInput!): EquipmentUnavailabilityResponse
+
+  """End a manual block. permissions=['can_manage_equipments']"""
+  endEquipmentUnavailability(endedAt: DateTime!, reason: String!, uid: UUID!): EquipmentUnavailabilityResponse
+
+  """Delete equipments. permissions=['can_manage_equipments']"""
+  deleteEquipment(uid: UUID!): EquipmentResponse
+
+  """Create or update a customers. permissions=['can_manage_customers']"""
+  createUpdateCustomer(input: CustomerInput!): CustomerResponse
+
+  """Delete a customers. permissions=['can_manage_customers']"""
+  deleteCustomer(uid: UUID!): CustomerResponse
+
   """permissions=['can_create_workflow']"""
   createWorkflow(input: WorkflowInput!): WorkflowResponse
 
@@ -2037,6 +3002,195 @@ type Mutation {
 
   """permissions=['can_assign_user_roles']"""
   assignRolesToUser(input: AssignRolesInput!): UserResponse
+}
+
+input MaintenanceTaskInput {
+  uid: UUID
+  equipmentUid: UUID
+  taskType: String
+  title: String
+  dueDate: Date
+  currencyCode: String
+  assigneeUid: UUID
+  breakdownUid: UUID
+  notes: String
+}
+
+input MaintenanceTransitionInput {
+  uid: UUID!
+  performedAt: DateTime!
+  reason: String
+  performedWork: String
+  costAmount: Decimal
+}
+
+input RepairUpdateInput {
+  breakdownUid: UUID!
+  performedAt: DateTime!
+  description: String!
+  currencyCode: String!
+  resultingStatus: String
+  costAmount: Decimal
+}
+
+input BreakdownLifecycleInput {
+  breakdownUid: UUID!
+  performedAt: DateTime!
+  reason: String!
+}
+
+input CorrectBreakdownInput {
+  uid: UUID!
+  description: String!
+  reason: String!
+}
+
+input PlannedWorkDayInput {
+  uid: UUID
+  itemUid: UUID
+  plannedDate: Date
+  categoryUid: UUID
+  expectedExtensionMinutes: Int
+  reason: String
+}
+
+input WorkEntryInput {
+  uid: UUID
+  itemUid: UUID
+  assignmentUid: UUID
+  operatorUid: UUID
+  workDate: Date
+  mode: String
+  actualBaseMinutes: Int
+  actualExtensionMinutes: Int
+  categoryUid: UUID
+  expectedExtensionMinutes: Int
+  breakdownUid: UUID
+  occurredAt: DateTime
+  notes: String
+  completePlan: Boolean
+  correctionReason: String
+  reviewAttribution: Boolean
+}
+
+input PlanCompletionInput {
+  uid: UUID!
+  reason: String
+}
+
+input VoidWorkEntryInput {
+  uid: UUID!
+  reason: String!
+}
+
+input ExtendRentalInput {
+  uid: UUID!
+  plannedEndDate: Date!
+  reason: String!
+}
+
+input RentalInput {
+  uid: UUID
+  customerUid: UUID
+  siteName: String
+  siteAddress: String
+  periodType: RentalPeriodChoices
+  startDate: Date
+  plannedEndDate: Date
+  operatorPaymentMode: OperatorPaymentModeChoices
+  notes: String
+  items: [RentalItemInput!]
+}
+
+input RentalItemInput {
+  uid: UUID
+  equipmentUid: UUID
+  agreedDailyRate: Decimal
+  currencyCode: String
+  reviewedDailyRate: Decimal
+  reviewedCurrencyCode: String
+}
+
+input CancelRentalInput {
+  uid: UUID!
+  reason: String!
+}
+
+input CompleteRentalInput {
+  uid: UUID!
+  completedOn: Date!
+}
+
+input ReleaseRentalEquipmentInput {
+  assignmentUid: UUID!
+  releasedAt: DateTime!
+}
+
+input ReplaceRentalEquipmentInput {
+  itemUid: UUID!
+  currentAssignmentUid: UUID!
+  breakdownUid: UUID!
+  replacementEquipmentUid: UUID!
+  effectiveAt: DateTime!
+  reason: String!
+}
+
+input EndRentalReplacementInput {
+  assignmentUid: UUID!
+  effectiveAt: DateTime!
+  returnToOriginal: Boolean!
+  endNotes: String
+}
+
+input CurrencyInput {
+  uid: UUID
+  code: String!
+  name: String!
+  symbol: String
+  decimalPlaces: Int!
+}
+
+input WorkCategoryInput {
+  uid: UUID
+  name: String!
+  minimumBaseMinutes: Int
+  maximumBaseMinutes: Int
+}
+
+input OperatorInput {
+  uid: UUID
+  name: String
+  phone: String
+  active: Boolean
+}
+
+input EquipmentInput {
+  uid: UUID
+  code: String
+  name: String
+  description: String
+  dailyRate: Decimal
+  currency: String
+  active: Boolean
+}
+
+input EquipmentUnavailabilityInput {
+  uid: UUID
+  equipmentUid: UUID
+  startedAt: DateTime
+  endedAt: DateTime
+  reason: String
+  notes: String
+}
+
+input CustomerInput {
+  uid: UUID
+  name: String
+  phone: String
+  email: String
+  address: String
+  identificationReference: String
+  active: Boolean
 }
 
 input WorkflowInput {

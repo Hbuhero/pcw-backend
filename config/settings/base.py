@@ -121,6 +121,13 @@ PROJECT_APPS: list[str] = [
     "apps.equipments",
     "apps.operators",
     "apps.business_settings",
+    "apps.rentals",
+    "apps.workdays",
+    "apps.breakdowns",
+    "apps.maintenance",
+    "apps.dashboard",
+    "apps.billing",
+    "apps.payments",
     # <scaffold:project-apps>
 ]
 

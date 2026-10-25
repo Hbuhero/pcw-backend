@@ -1,0 +1,9 @@
+from django.apps import AppConfig
+
+
+class RentalsConfig(AppConfig):
+    default_auto_field = "django.db.models.BigAutoField"
+    name = "apps.rentals"
+    label = "rentals"
+    verbose_name = "Rentals"
+    status_code_range = (10500, 10599)

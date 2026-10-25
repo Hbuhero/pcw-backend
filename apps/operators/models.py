@@ -10,7 +10,7 @@ class Operator(BaseModel):
     class Meta:
         db_table = "operators_operator"
         ordering = ["name", "uid"]
-        indexes = [models.Index(fields=["name"])]
+        indexes = [models.Index(fields=["name"], name="operator_name_idx")]
 
     def __str__(self):
         return self.name

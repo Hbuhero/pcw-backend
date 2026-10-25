@@ -22,7 +22,11 @@ GROUPS = [
         name="Work categories",
         description="Access to work category definitions and reference ranges.",
         permissions=[
-            Perm(VIEW_WORK_CATEGORIES, "View work categories", "See category definitions and history."),
+            Perm(
+                VIEW_WORK_CATEGORIES,
+                "View work categories",
+                "See category definitions and history. Read-only.",
+            ),
             Perm(MANAGE_WORK_CATEGORIES, "Manage work categories", "Create, edit and archive categories."),
         ],
     ),

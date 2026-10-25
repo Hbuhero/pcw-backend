@@ -32,6 +32,11 @@ PROJECT_MODULES = (
     "apps.equipments",
     "apps.operators",
     "apps.business_settings",
+    "apps.rentals",
+    "apps.workdays",
+    "apps.breakdowns",
+    "apps.maintenance",
+    "apps.dashboard",
     # <scaffold:project-modules>
 )
 

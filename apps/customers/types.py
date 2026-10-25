@@ -18,6 +18,7 @@ class CustomerType(DjangoObjectType):
             "phone",
             "email",
             "address",
+            "identification_reference",
             "active",
             "deleted",
             "created_at",

@@ -110,6 +110,11 @@ type = "layers"
 ignore_imports = ["apps.**.tests.** -> apps.**"]
 unmatched_ignore_imports_alerting = "none"
 layers = [
+    "apps.dashboard",
+    "apps.maintenance",
+    "apps.workdays",
+    "apps.breakdowns",
+    "apps.rentals",  # project
     "apps.customers",  # project
     "apps.equipments",  # project
     "apps.operators",  # project
@@ -131,6 +136,7 @@ ignore_imports = ["apps.core.tests.** -> apps.**"]
 unmatched_ignore_imports_alerting = "none"
 source_modules = ["apps.core"]
 forbidden_modules = [
+    "apps.rentals",
     "apps.rbac",
     "apps.users",
     "apps.authentication",

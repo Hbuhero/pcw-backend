@@ -35,7 +35,7 @@ class Equipment(BaseModel):
     class Meta:
         db_table = "equipment_equipment"
         ordering = ["code", "uid"]
-        indexes = [models.Index(fields=["active", "code"])]
+        indexes = [models.Index(fields=["active", "code"], name="equipment_active_code_idx")]
         constraints = [
             models.UniqueConstraint(Lower("code"), name="unique_equipment_code"),
             models.CheckConstraint(
@@ -59,7 +59,9 @@ class EquipmentUnavailability(BaseModel):
     class Meta:
         db_table = "equipment_unavailability"
         ordering = ["-started_at"]
-        indexes = [models.Index(fields=["equipment", "started_at", "ended_at"])]
+        indexes = [
+            models.Index(fields=["equipment", "started_at", "ended_at"], name="equipment_block_period_idx")
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=Q(ended_at__isnull=True) | Q(ended_at__gt=F("started_at")),

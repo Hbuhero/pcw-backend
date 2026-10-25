@@ -23,6 +23,8 @@ class CreateUpdateCurrency(graphene.Mutation):
     @log_errors_and_warnings
     def mutate(cls, root, info, input):
         actor = current_user(info)
+        if "uid" in input and not Utils.empty_and_null_checker(input, ["uid"]):
+            return Response.build_response(code=9005, info=info)
         if not Utils.empty_and_null_checker(input, ["code", "name", "decimal_places"]):
             return Response.build_response(code=9005, info=info)
 
@@ -73,7 +75,9 @@ class CreateUpdateWorkCategory(graphene.Mutation):
     @log_errors_and_warnings
     def mutate(cls, root, info, input):
         actor = current_user(info)
-        if not Utils.empty_and_null_checker(input, ["name", "maximum_base_minutes", "minimum_base_minutes"]):
+        if "uid" in input and not Utils.empty_and_null_checker(input, ["uid"]):
+            return Response.build_response(code=9005, info=info)
+        if not Utils.empty_and_null_checker(input, ["name"]):
             return Response.build_response(code=9005, info=info)
 
         if input.uid is None:
@@ -89,6 +93,7 @@ class CreateUpdateWorkCategory(graphene.Mutation):
             work_category = services.update_work_category(
                 actor=actor,
                 uid=input.uid,
+                supplied_fields=frozenset(input),
                 name=input.name,
                 minimum_base_minutes=input.minimum_base_minutes,
                 maximum_base_minutes=input.maximum_base_minutes,

@@ -23,6 +23,8 @@ class CreateUpdateEquipment(graphene.Mutation):
     @log_errors_and_warnings
     def mutate(cls, root, info, input):
         actor = current_user(info)
+        if "uid" in input and not Utils.empty_and_null_checker(input, ["uid"]):
+            return Response.build_response(code=9005, info=info)
         if input.uid is None:
             if not Utils.empty_and_null_checker(input, ["code", "name"]):
                 return Response.build_response(code=9005, info=info)
@@ -63,6 +65,8 @@ class CreateUpdateEquipmentUnavailability(graphene.Mutation):
     @has_permission(permissions=[MANAGE_EQUIPMENTS])
     @log_errors_and_warnings
     def mutate(cls, root, info, input):
+        if "uid" in input and not Utils.empty_and_null_checker(input, ["uid"]):
+            return Response.build_response(code=9005, info=info)
         if not Utils.empty_and_null_checker(input, ["equipment_uid", "started_at", "reason"]):
             return Response.build_response(code=9005, info=info)
 
@@ -122,7 +126,9 @@ class DeleteEquipment(graphene.Mutation):
     @log_errors_and_warnings
     def mutate(cls, root, info, uid):
         actor = current_user(info)
-        return Response.build_response(code=9001, info=info, data=services.delete_equipment(actor, uid))
+        return Response.build_response(
+            code=9001, info=info, data=services.delete_equipment(actor=actor, uid=uid)
+        )
 
 
 class Mutation(graphene.ObjectType):

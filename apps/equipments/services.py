@@ -196,15 +196,19 @@ def delete_equipment(actor: AbstractBaseUser, uid: str | UUID) -> Equipment:
 
 
 def _manual_block(uid: str | UUID, *, lock: bool = False) -> EquipmentUnavailability:
-    rows = EquipmentUnavailability.objects.select_related("equipments")
+    rows = EquipmentUnavailability.objects.select_related("equipment")
     if lock:
         rows = rows.select_for_update()
 
     row = rows.filter(uid=uid).first()
     if row is None:
         raise NotFoundError("Equipment unavailability record not found", code=10101)
-    if row.breakdown_incidents.exists():
+    incidents = getattr(row, "breakdown_incidents", None)
+    if incidents is not None and incidents.exists():
         raise ValidationError("Breakdown-owned downtime must be changed through the incident.")
+    repairs = getattr(row, "repair_updates", None)
+    if hasattr(row, "maintenance_task") or (repairs is not None and repairs.exists()):
+        raise ValidationError("Task or repair downtime must be changed through its owning operation.")
     return row
 
 
@@ -352,7 +356,8 @@ def end_equipment_unavailability(
         row = EquipmentUnavailability.objects.select_for_update().filter(pk=existing.pk).first()
         if row is None:
             raise NotFoundError("Equipment unavailability record not found", code=10101)
-        if row.breakdown_incidents.exists():
+        incidents = getattr(row, "breakdown_incidents", None)
+        if incidents is not None and incidents.exists():
             raise ValidationError(
                 "Breakdown-owned downtime must be changed through the incident.", code=10102
             )

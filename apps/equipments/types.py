@@ -63,7 +63,8 @@ class EquipmentUnavailabilityType(DjangoObjectType):
         return self.equipment.code
 
     def resolve_incident_uid(self, info):
-        incident = self.breakdown_incidents.first()
+        incidents = getattr(self, "breakdown_incidents", None)
+        incident = incidents.first() if incidents is not None else None
         return incident.uid if incident else None
 
     def resolve_is_current(self, info):
