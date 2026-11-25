@@ -1,7 +1,6 @@
 [
   {"code": 10500, "status": false, "messageEn": "Rental not found.", "messageSw": "Ukodishaji haujapatikana."},
   {"code": 10501, "status": false, "messageEn": "Rental item not found.", "messageSw": "Kipengele cha ukodishaji hakijapatikana."},
-  {"code": 10502, "status": false, "messageEn": "Equipment assignment not found.", "messageSw": "Mgao wa kifaa haujapatikana."},
-  {"code": 10503, "status": false, "messageEn": "Equipment is unavailable for this rental.", "messageSw": "Kifaa hakipatikani kwa ukodishaji huu."},
-  {"code": 10504, "status": false, "messageEn": "This operation requires a later lifecycle integration.", "messageSw": "Kitendo hiki kinahitaji muunganiko wa hatua inayofuata."}
+  {"code": 10502, "status": false, "messageEn": "Hire period not found.", "messageSw": "Kipindi cha ukodishaji hakijapatikana."},
+  {"code": 10503, "status": false, "messageEn": "Equipment is unavailable for these dates.", "messageSw": "Kifaa hakipatikani kwa tarehe hizi."}
 ]

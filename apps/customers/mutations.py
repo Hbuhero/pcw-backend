@@ -36,6 +36,7 @@ class CreateUpdateCustomer(graphene.Mutation):
                 email=input.email,
                 address=input.address,
                 identification_reference=input.identification_reference,
+                tin=input.tin,
             )
         else:
             customer = services.update_customer(
@@ -47,6 +48,7 @@ class CreateUpdateCustomer(graphene.Mutation):
                 address=input.address,
                 active=input.active,
                 identification_reference=input.identification_reference,
+                tin=input.tin,
             )
 
         return Response.build_response(code=9001, info=info, data=customer)

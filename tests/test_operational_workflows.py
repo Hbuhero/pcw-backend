@@ -42,7 +42,6 @@ def operation_setup(admin):
         actor=admin,
         customer_uid=customer.uid,
         site_name="Construction site",
-        period_type="FIXED",
         start_date=today - timedelta(days=4),
         planned_end_date=today + timedelta(days=1),
         operator_payment_mode="THROUGH_COMPANY",
@@ -224,19 +223,36 @@ def test_void_retains_evidence_and_restores_missing_log(admin, operation_setup):
     assert selectors.daily_summary(actor=admin, work_date=entry.work_date)["base_minutes"] == 0
 
 
-def test_calendar_obligations_and_explicit_extension(admin, operation_setup):
+def test_work_continues_after_the_planned_end(admin, operation_setup):
+    """The planned end is a note: work is still expected and can be logged after it."""
     setup = operation_setup
-    setup.rental.planned_end_date = setup.today - timedelta(days=1)
-    setup.rental.save()
-    assert selectors.expected_items_queryset(actor=admin, work_date=setup.today).count() == 0
-    with pytest.raises(ValidationError, match="Extend"):
-        _record(admin, setup, work_date=setup.today)
-
     rental_services.extend_rental(
-        actor=admin, uid=setup.rental.uid, planned_end_date=setup.today, reason="Customer needs another day"
+        actor=admin,
+        uid=setup.rental.uid,
+        planned_end_date=setup.today - timedelta(days=1),
+        reason="Agreed end",
     )
     assert selectors.expected_items_queryset(actor=admin, work_date=setup.today).count() == 1
     _record(admin, setup, work_date=setup.today)
+
+    rental_services.extend_rental(
+        actor=admin, uid=setup.rental.uid, planned_end_date=None, reason="Open again"
+    )
+    setup.rental.refresh_from_db()
+    assert setup.rental.planned_end_date is None
+
+
+def test_fixed_rentals_are_rejected(admin, operation_setup):
+    with pytest.raises(ValidationError, match="open-ended"):
+        rental_services.create_rental(
+            actor=admin,
+            customer_uid=operation_setup.rental.customer.uid,
+            site_name="Another site",
+            period_type="FIXED",
+            start_date=operation_setup.today,
+            operator_payment_mode="THROUGH_COMPANY",
+            items=[{"equipment_uid": operation_setup.substitute.uid}],
+        )
 
 
 def test_maintenance_closes_only_its_own_block(admin, operation_setup):

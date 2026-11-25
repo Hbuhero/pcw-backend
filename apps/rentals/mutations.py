@@ -10,15 +10,14 @@ from apps.core.utils import Utils
 from apps.rentals import services
 from apps.rentals.inputs import (
     CancelRentalInput,
-    CompleteRentalInput,
-    EndRentalReplacementInput,
+    EndRentalInput,
     ExtendRentalInput,
-    ReleaseRentalEquipmentInput,
+    ReleaseHirePeriodInput,
     RentalInput,
-    ReplaceRentalEquipmentInput,
+    ReturnRentalItemInput,
 )
-from apps.rentals.permissions import MANAGE_RENTALS, REPLACE_RENTAL_EQUIPMENT
-from apps.rentals.types import EquipmentAssignmentType, RentalType
+from apps.rentals.permissions import MANAGE_RENTALS
+from apps.rentals.types import HirePeriodType, RentalType
 
 
 class CreateUpdateRental(graphene.Mutation):
@@ -39,7 +38,6 @@ class CreateUpdateRental(graphene.Mutation):
             required_fields = [
                 "customer_uid",
                 "site_name",
-                "period_type",
                 "start_date",
                 "operator_payment_mode",
                 "items",
@@ -125,9 +123,9 @@ class CancelRental(graphene.Mutation):
         return Response.build_response(code=9001, info=info, data=rental)
 
 
-class CompleteRental(graphene.Mutation):
+class EndRental(graphene.Mutation):
     class Arguments:
-        input = CompleteRentalInput(required=True)
+        input = EndRentalInput(required=True)
 
     Output = Response.get_response_type(RentalType)
 
@@ -135,88 +133,52 @@ class CompleteRental(graphene.Mutation):
     @has_permission(permissions=[MANAGE_RENTALS])
     @log_errors_and_warnings
     def mutate(cls, root, info, input):
-        if not Utils.empty_and_null_checker(input, ["uid", "completed_on"]):
+        if not Utils.empty_and_null_checker(input, ["uid", "ended_on"]):
             return Response.build_response(code=9005, info=info)
-        rental = services.complete_rental(
-            actor=current_user(info),
-            uid=input.uid,
-            completed_on=input.completed_on,
+        rental = services.end_rental(
+            actor=current_user(info), uid=input.uid, ended_on=input.ended_on, reason=input.reason or ""
         )
         return Response.build_response(code=9001, info=info, data=rental)
 
 
-class ReleaseRentalEquipment(graphene.Mutation):
+class ReleaseHirePeriod(graphene.Mutation):
     class Arguments:
-        input = ReleaseRentalEquipmentInput(required=True)
+        input = ReleaseHirePeriodInput(required=True)
 
-    Output = Response.get_response_type(EquipmentAssignmentType)
+    Output = Response.get_response_type(HirePeriodType)
 
     @classmethod
     @has_permission(permissions=[MANAGE_RENTALS])
     @log_errors_and_warnings
     def mutate(cls, root, info, input):
-        if not Utils.empty_and_null_checker(input, ["assignment_uid", "released_at"]):
+        if not Utils.empty_and_null_checker(input, ["uid", "last_day"]):
             return Response.build_response(code=9005, info=info)
-        assignment = services.release_rental_equipment(
-            actor=current_user(info),
-            assignment_uid=input.assignment_uid,
-            released_at=input.released_at,
+        period = services.release_hire_period(
+            actor=current_user(info), uid=input.uid, last_day=input.last_day, notes=input.notes or ""
         )
-        return Response.build_response(code=9001, info=info, data=assignment)
+        return Response.build_response(code=9001, info=info, data=period)
 
 
-class ReplaceRentalEquipment(graphene.Mutation):
+class ReturnRentalItem(graphene.Mutation):
     class Arguments:
-        input = ReplaceRentalEquipmentInput(required=True)
+        input = ReturnRentalItemInput(required=True)
 
-    Output = Response.get_response_type(EquipmentAssignmentType)
+    Output = Response.get_response_type(HirePeriodType)
 
     @classmethod
-    @has_permission(permissions=[REPLACE_RENTAL_EQUIPMENT])
+    @has_permission(permissions=[MANAGE_RENTALS])
     @log_errors_and_warnings
     def mutate(cls, root, info, input):
-        required_fields = [
-            "item_uid",
-            "current_assignment_uid",
-            "breakdown_uid",
-            "replacement_equipment_uid",
-            "effective_at",
-            "reason",
-        ]
-        if not Utils.empty_and_null_checker(input, required_fields):
+        if not Utils.empty_and_null_checker(input, ["item_uid", "from_date"]):
             return Response.build_response(code=9005, info=info)
-        assignment = services.replace_rental_equipment(
+        period = services.return_rental_item(
             actor=current_user(info),
             item_uid=input.item_uid,
-            current_assignment_uid=input.current_assignment_uid,
-            breakdown_uid=input.breakdown_uid,
-            replacement_equipment_uid=input.replacement_equipment_uid,
-            effective_at=input.effective_at,
-            reason=input.reason,
+            from_date=input.from_date,
+            equipment_uid=input.equipment_uid,
+            notes=input.notes or "",
         )
-        return Response.build_response(code=9001, info=info, data=assignment)
-
-
-class EndRentalReplacement(graphene.Mutation):
-    class Arguments:
-        input = EndRentalReplacementInput(required=True)
-
-    Output = Response.get_response_type(EquipmentAssignmentType)
-
-    @classmethod
-    @has_permission(permissions=[REPLACE_RENTAL_EQUIPMENT])
-    @log_errors_and_warnings
-    def mutate(cls, root, info, input):
-        if not Utils.empty_and_null_checker(input, ["assignment_uid", "effective_at", "return_to_original"]):
-            return Response.build_response(code=9005, info=info)
-        assignment = services.end_rental_replacement(
-            actor=current_user(info),
-            assignment_uid=input.assignment_uid,
-            effective_at=input.effective_at,
-            return_to_original=input.return_to_original,
-            end_notes=input.end_notes or "",
-        )
-        return Response.build_response(code=9001, info=info, data=assignment)
+        return Response.build_response(code=9001, info=info, data=period)
 
 
 class ExtendRental(graphene.Mutation):
@@ -234,27 +196,24 @@ class ExtendRental(graphene.Mutation):
         rental = services.extend_rental(
             actor=current_user(info),
             uid=input.uid,
-            planned_end_date=input.planned_end_date,
+            planned_end_date=input.get("planned_end_date"),
             reason=input.reason,
         )
         return Response.build_response(code=9001, info=info, data=rental)
 
 
 class Mutation(graphene.ObjectType):
-    extend_rental = ExtendRental.Field()
     create_update_rental = CreateUpdateRental.Field(
         description="Create or update a rental. permissions=['can_manage_rentals']"
     )
+    extend_rental = ExtendRental.Field(
+        description="Set or clear an active rental's planned end date; work logs continue past it. permissions=['can_manage_rentals']"
+    )
+    end_rental = EndRental.Field(description="Record a rental's last day. permissions=['can_manage_rentals']")
     cancel_rental = CancelRental.Field(description="Cancel before work. permissions=['can_manage_rentals']")
-    complete_rental = CompleteRental.Field(
-        description="Requires Phase 10 closure checks. permissions=['can_manage_rentals']"
+    release_hire_period = ReleaseHirePeriod.Field(
+        description="End a machine's hire early. permissions=['can_manage_rentals']"
     )
-    release_rental_equipment = ReleaseRentalEquipment.Field(
-        description="Record a physical return. permissions=['can_manage_rentals']"
-    )
-    replace_rental_equipment = ReplaceRentalEquipment.Field(
-        description="Requires Phase 11 incident integration. permissions=['can_replace_rental_equipment']"
-    )
-    end_rental_replacement = EndRentalReplacement.Field(
-        description="Requires Phase 11 readiness checks. permissions=['can_replace_rental_equipment']"
+    return_rental_item = ReturnRentalItem.Field(
+        description="Put an item's machine or a substitute back on hire. permissions=['can_manage_rentals']"
     )

@@ -5,6 +5,7 @@ from .base import INSTALLED_APPS, MIDDLEWARE, OAUTH2_PROVIDER, build_logging, en
 
 DEBUG = True
 ENVIRONMENT = env("ENVIRONMENT", default="development")
+SEED_DEMO_DATA = env.bool("SEED_DEMO_DATA", default=True)
 
 ALLOWED_HOSTS = ["*"]
 

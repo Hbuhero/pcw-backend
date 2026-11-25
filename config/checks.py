@@ -65,6 +65,9 @@ def production_problems(settings: dict) -> list[str]:
     if settings.get("SMS_ALLOW_LOG_PROVIDER"):
         problems.append("SMS_ALLOW_LOG_PROVIDER is on. Text messages would be logged, not sent.")
 
+    if settings.get("SEED_DEMO_DATA"):
+        problems.append("SEED_DEMO_DATA is on. Sample customers and equipment would be seeded.")
+
     if settings.get("AXES_ENABLED") is False:
         problems.append("AXES_ENABLED is off. Login brute-force protection is disabled.")
 

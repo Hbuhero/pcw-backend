@@ -1,13 +1,12 @@
 """Equipment identity, rate, downtime and interval availability selectors."""
 
-from datetime import datetime, time
+from datetime import date, datetime, timedelta
 
 from django.apps import apps
 from django.db.models import (
     CharField,
     DateTimeField,
     Exists,
-    F,
     OuterRef,
     Q,
     QuerySet,
@@ -84,6 +83,14 @@ def _interval(start, until):
     return start, until
 
 
+def _local_dates(start: datetime, until: datetime | None) -> tuple[date, date | None]:
+    """Inclusive business dates touched by [start, until); hires are recorded in dates."""
+    zone = timezone.get_default_timezone()
+    first = timezone.localtime(start, zone).date()
+    last = timezone.localtime(until - timedelta(microseconds=1), zone).date() if until else None
+    return first, last
+
+
 def _with_rental_availability(
     rows: QuerySet[Equipment],
     *,
@@ -91,64 +98,37 @@ def _with_rental_availability(
     until: datetime | None,
     exclude_rental_id: int | None,
 ) -> QuerySet[Equipment]:
-    """Annotate current possession and reservations across [start, until)."""
+    """Annotate hire periods overlapping the window's dates, and the one covering its first day."""
     if not apps.is_installed("apps.rentals"):
         return rows.annotate(
-            physically_held=Value(False),
-            assigned=Value(False),
-            committed=Value(False),
-            allocation_conflict=Value(False),
-            commitment_rental_number=Value(None, output_field=CharField()),
+            hired=Value(False),
+            on_hire=Value(False),
+            hire_rental_number=Value(None, output_field=CharField()),
             current_rental_number=Value(None, output_field=CharField()),
             current_rental_item_uid=Value(None, output_field=UUIDField()),
-            current_equipment_assignment_uid=Value(None, output_field=UUIDField()),
+            current_hire_period_uid=Value(None, output_field=UUIDField()),
         )
 
-    # Resolve optional rental models without a startup callback or circular import.
-    EquipmentAssignment = apps.get_model("rentals", "EquipmentAssignment")
-    RentalItem = apps.get_model("rentals", "RentalItem")
-    assignments = EquipmentAssignment.all_objects.filter(equipment_id=OuterRef("pk")).exclude(
-        rental_item__rental__status="CANCELLED",
-        effective_from__gt=F("rental_item__rental__cancelled_at"),
+    # Resolve the optional rental model without a startup callback or circular import.
+    HirePeriod = apps.get_model("rentals", "HirePeriod")
+    first, last = _local_dates(start, until)
+    periods = HirePeriod.objects.filter(equipment_id=OuterRef("pk")).filter(
+        Q(end_date__isnull=True) | Q(end_date__gte=first)
     )
-    commitments = RentalItem.all_objects.filter(
-        original_equipment_id=OuterRef("pk"),
-        rental__status="ACTIVE",
-    )
+    if last is not None:
+        periods = periods.filter(start_date__lte=last)
     if exclude_rental_id is not None:
-        assignments = assignments.exclude(rental_item__rental_id=exclude_rental_id)
-        commitments = commitments.exclude(rental_id=exclude_rental_id)
-
-    # Count possession only after an assignment starts, until its actual return.
-    holds = assignments.filter(effective_from__lte=start).filter(
-        Q(equipment_released_at__isnull=True) | Q(equipment_released_at__gt=start)
-    )
-    working = assignments.filter(effective_from__lte=start).filter(
-        Q(effective_until__isnull=True) | Q(effective_until__gt=start)
-    )
-
-    # Reserve future assignments too; a planned end is not a physical return.
-    conflicts = assignments.filter(Q(equipment_released_at__isnull=True) | Q(equipment_released_at__gt=start))
-    if until is not None:
-        conflicts = conflicts.filter(effective_from__lt=until)
-        local_end = timezone.localtime(until, timezone.get_default_timezone())
-        if local_end.time() == time.min:
-            commitments = commitments.filter(rental__start_date__lt=local_end.date())
-        else:
-            commitments = commitments.filter(rental__start_date__lte=local_end.date())
-
-    current_holds = holds.order_by("-effective_from", "-pk")
+        periods = periods.exclude(rental_item__rental_id=exclude_rental_id)
+    current = periods.filter(start_date__lte=first).order_by("-start_date")
     return rows.annotate(
-        physically_held=Exists(holds),
-        assigned=Exists(working),
-        committed=Exists(commitments),
-        allocation_conflict=Exists(conflicts),
-        commitment_rental_number=Subquery(
-            commitments.order_by("rental__start_date", "pk").values("rental__reference")[:1]
+        hired=Exists(periods),
+        on_hire=Exists(current),
+        hire_rental_number=Subquery(
+            periods.order_by("start_date").values("rental_item__rental__reference")[:1]
         ),
-        current_rental_number=Subquery(current_holds.values("rental_item__rental__reference")[:1]),
-        current_rental_item_uid=Subquery(current_holds.values("rental_item__uid")[:1]),
-        current_equipment_assignment_uid=Subquery(current_holds.values("uid")[:1]),
+        current_rental_number=Subquery(current.values("rental_item__rental__reference")[:1]),
+        current_rental_item_uid=Subquery(current.values("rental_item__uid")[:1]),
+        current_hire_period_uid=Subquery(current.values("uid")[:1]),
     )
 
 
@@ -162,7 +142,8 @@ def availability_queryset(
     """Evaluate [start, until), with an omitted end extending indefinitely.
 
     evaluated_availability_status describes downtime over the requested interval;
-    available_for_assignment checks lifecycle and commitments independently of price.
+    hired means another hire period overlaps its dates. available_for_assignment
+    combines lifecycle, hire and downtime independently of price.
     Apply filters to the evaluated interval annotations.
     """
     start, until = _interval(start, until)
@@ -199,14 +180,7 @@ def availability_queryset(
         start=start,
         until=until,
         exclude_rental_id=exclude_rental_id,
-    ).annotate(
-        available_for_assignment=Q(
-            operationally_ready=True,
-            allocation_conflict=False,
-            committed=False,
-            active=True,
-        )
-    )
+    ).annotate(available_for_assignment=Q(operationally_ready=True, hired=False, active=True))
 
     # Apply status filters after evaluating the requested interval.
     if filters is not None:

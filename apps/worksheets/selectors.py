@@ -1,0 +1,177 @@
+"""Read a rental's work sheet for a date range, ready for the sheet, report and invoice."""
+
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+from uuid import UUID
+
+from django.contrib.auth.models import AbstractBaseUser
+from django.db.models import Q
+from django.utils import timezone
+
+from apps.core.business import require_permission
+from apps.core.exceptions import ValidationError
+from apps.core.hooks import policy
+from apps.rentals.models import HirePeriod, Rental, RentalItem
+from apps.rentals.selectors import get_rental
+from apps.worksheets.models import (
+    DayMark,
+    DayRemark,
+    ExtraHours,
+    LowbedTrip,
+    OffHire,
+    SiteMove,
+    UnitReturn,
+    Worksheet,
+)
+from apps.worksheets.permissions import VIEW_WORKDAYS
+
+MAX_RANGE_DAYS = 1100
+
+
+@dataclass
+class SheetUnit:
+    """A machine that worked a line, in the order it joined."""
+
+    equipment_uid: UUID
+    code: str
+    name: str
+    start_date: date
+    end_date: date | None
+    own: bool
+    active: bool
+    returned_on: date | None
+
+
+@dataclass
+class SheetLine:
+    item_uid: UUID
+    equipment_uid: UUID
+    code: str
+    name: str
+    daily_rate: Decimal | None
+    currency: str
+    extra_hour_rate: Decimal | None
+    units: list[SheetUnit] = field(default_factory=list)
+
+
+@dataclass
+class SheetView:
+    rental: Rental
+    revision: int
+    vat_percent: int
+    currency: str
+    date_from: date
+    date_to: date
+    lines: list[SheetLine]
+    marks: list
+    extra_hours: list
+    remarks: list
+    site_moves: list
+    off_hires: list
+    trips: list
+    sites: list[str]
+
+
+def line_units(item: RentalItem, periods: list[HirePeriod], returns: dict, today: date) -> list[SheetUnit]:
+    """Group an item's hire periods by machine; the latest-starting hire covering today is active."""
+    periods = sorted(periods, key=lambda row: (row.start_date, str(row.uid)))
+    covering = [
+        row for row in periods if row.start_date <= today and (row.end_date is None or today <= row.end_date)
+    ]
+    current = covering[-1].equipment_id if covering else None
+    units: dict[int, SheetUnit] = {}
+    for period in periods:
+        unit = units.get(period.equipment_id)
+        if unit is None:
+            units[period.equipment_id] = SheetUnit(
+                equipment_uid=period.equipment.uid,
+                code=period.equipment.code,
+                name=period.equipment.name,
+                start_date=period.start_date,
+                end_date=period.end_date,
+                own=period.equipment_id == item.equipment_id,
+                active=period.equipment_id == current,
+                returned_on=returns.get((item.pk, period.equipment_id)),
+            )
+        else:
+            unit.end_date = (
+                None
+                if unit.end_date is None or period.end_date is None
+                else max(unit.end_date, period.end_date)
+            )
+    ordered = list(units.values())
+    # The line's own machine is always the first column, even when a substitute started first.
+    ordered.sort(key=lambda unit: (not unit.own, unit.start_date))
+    return ordered
+
+
+def worksheet_view(*, actor: AbstractBaseUser, rental_uid: UUID, date_from: date, date_to: date) -> SheetView:
+    require_permission(actor=actor, permission=VIEW_WORKDAYS)
+    if date_to < date_from:
+        raise ValidationError("The end date cannot precede the start date.")
+    if (date_to - date_from).days > MAX_RANGE_DAYS:
+        raise ValidationError("Choose a range of at most three years.")
+    rental = get_rental(actor=actor, uid=rental_uid)
+    today = timezone.localdate()
+
+    items = list(
+        rental.items.select_related("equipment", "currency", "sheet_terms").order_by("created_at", "uid")
+    )
+    periods = list(
+        HirePeriod.objects.filter(rental_item__rental=rental)
+        .select_related("equipment")
+        .order_by("start_date")
+    )
+    returns = {
+        (row.rental_item_id, row.equipment_id): row.returned_on
+        for row in UnitReturn.objects.filter(rental_item__rental=rental)
+    }
+    lines = []
+    for item in items:
+        terms = getattr(item, "sheet_terms", None)
+        lines.append(
+            SheetLine(
+                item_uid=item.uid,
+                equipment_uid=item.equipment.uid,
+                code=item.equipment.code,
+                name=item.equipment.name,
+                daily_rate=item.agreed_daily_rate,
+                currency=item.currency_id,
+                extra_hour_rate=terms.extra_hour_rate if terms else None,
+                units=line_units(
+                    item, [row for row in periods if row.rental_item_id == item.pk], returns, today
+                ),
+            )
+        )
+
+    in_range = Q(work_date__range=(date_from, date_to))
+    of_rental = Q(rental_item__rental=rental)
+    site_moves = list(
+        SiteMove.objects.filter(of_rental, moved_on__lte=date_to).select_related("rental_item", "equipment")
+    )
+    sites = sorted(
+        {row.site_name for row in site_moves} | ({rental.site_name} if rental.site_name else set()),
+        key=str.lower,
+    )
+    worksheet = Worksheet.objects.filter(rental=rental).first()
+    return SheetView(
+        rental=rental,
+        revision=worksheet.revision if worksheet else 0,
+        vat_percent=int(policy("WORKSHEET_VAT_PERCENT", 18)),
+        currency=items[0].currency_id if items else "TZS",
+        date_from=date_from,
+        date_to=date_to,
+        lines=lines,
+        marks=list(DayMark.objects.filter(of_rental & in_range).select_related("rental_item", "equipment")),
+        extra_hours=list(ExtraHours.objects.filter(of_rental & in_range).select_related("rental_item")),
+        remarks=list(DayRemark.objects.filter(rental=rental).filter(in_range).select_related("rental_item")),
+        site_moves=site_moves,
+        off_hires=list(OffHire.objects.filter(of_rental).select_related("rental_item")),
+        trips=list(
+            LowbedTrip.objects.filter(rental=rental, trip_date__range=(date_from, date_to)).select_related(
+                "equipment"
+            )
+        ),
+        sites=sites,
+    )

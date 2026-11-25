@@ -1,53 +1,51 @@
-"""Failures, immutable repair updates and independent readiness milestones."""
+"""An equipment failure, its downtime and its repair; optionally the work day it interrupted."""
 
 from django.db import models
 from django.db.models import F, Q
 
 from apps.core.models import BaseModel
 
-REPAIR_STATES = [(value, value) for value in ("OPEN", "UNDER_REPAIR", "REPAIRED")]
 
-
-class BreakdownIncident(BaseModel):
+class Breakdown(BaseModel):
     reference = models.CharField(max_length=48, unique=True, editable=False)
-    equipment = models.ForeignKey(
-        "equipments.Equipment", on_delete=models.PROTECT, related_name="breakdown_incidents"
+    title = models.CharField(
+        max_length=160, help_text="A short name people recognise, e.g. 'EX-01 hydraulic leak'."
     )
-    source_work_entry = models.OneToOneField(
-        "workdays.WorkEntry", on_delete=models.PROTECT, related_name="incident"
+    equipment = models.ForeignKey("equipments.Equipment", on_delete=models.PROTECT, related_name="breakdowns")
+    work_day = models.ForeignKey(
+        "workdays.WorkDay", on_delete=models.PROTECT, null=True, blank=True, related_name="breakdowns"
     )
     occurred_at = models.DateTimeField(db_index=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
     description = models.TextField()
-    expected_category = models.ForeignKey("business_settings.WorkCategory", on_delete=models.PROTECT)
-    expected_extension_minutes_snapshot = models.PositiveIntegerField(default=0)
-    repair_status = models.CharField(max_length=12, choices=REPAIR_STATES, default="OPEN")
-    repair_completed_at = models.DateTimeField(null=True, blank=True)
-    ready_for_work_at = models.DateTimeField(null=True, blank=True)
-    unavailability = models.ForeignKey(
-        "equipments.EquipmentUnavailability", on_delete=models.PROTECT, related_name="breakdown_incidents"
+    repair_notes = models.TextField(blank=True)
+    repair_cost = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
+    currency = models.ForeignKey(
+        "business_settings.Currency", to_field="code", on_delete=models.PROTECT, null=True, blank=True
     )
-    correction_reason = models.TextField(blank=True)
+    unavailability = models.OneToOneField(
+        "equipments.EquipmentUnavailability", on_delete=models.PROTECT, related_name="breakdown"
+    )
+    replacement_period = models.OneToOneField(
+        "rentals.HirePeriod",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="replaced_breakdown",
+        help_text="The hire of the machine that took over this machine's rental item.",
+    )
 
     class Meta:
+        db_table = "breakdowns_breakdown"
         ordering = ["-occurred_at", "uid"]
         constraints = [
             models.CheckConstraint(
-                condition=Q(
-                    repair_status__in=["OPEN", "UNDER_REPAIR"],
-                    repair_completed_at__isnull=True,
-                    ready_for_work_at__isnull=True,
-                )
-                | Q(repair_status="REPAIRED", repair_completed_at__isnull=False),
-                name="incident_repair_state_valid",
+                condition=Q(resolved_at__isnull=True) | Q(resolved_at__gt=F("occurred_at")),
+                name="breakdown_resolved_after_occurrence",
             ),
             models.CheckConstraint(
-                condition=Q(repair_completed_at__isnull=True) | Q(repair_completed_at__gte=F("occurred_at")),
-                name="incident_repair_chronology",
-            ),
-            models.CheckConstraint(
-                condition=Q(ready_for_work_at__isnull=True)
-                | Q(repair_completed_at__isnull=False, ready_for_work_at__gte=F("repair_completed_at")),
-                name="incident_ready_chronology",
+                condition=Q(repair_cost__isnull=True) | Q(repair_cost__gte=0, currency__isnull=False),
+                name="breakdown_cost_has_currency",
             ),
         ]
 
@@ -56,26 +54,5 @@ class BreakdownIncident(BaseModel):
             self.reference = f"BRK-{self.uid.hex.upper()}"
         super().save(*args, **kwargs)
 
-
-class RepairUpdate(BaseModel):
-    breakdown = models.ForeignKey(BreakdownIncident, on_delete=models.PROTECT, related_name="repair_updates")
-    performed_at = models.DateTimeField()
-    resulting_status = models.CharField(max_length=12, choices=REPAIR_STATES)
-    description = models.TextField()
-    cost_amount = models.DecimalField(max_digits=18, decimal_places=2, null=True, blank=True)
-    currency = models.ForeignKey("business_settings.Currency", to_field="code", on_delete=models.PROTECT)
-    unavailability = models.ForeignKey(
-        "equipments.EquipmentUnavailability",
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
-        related_name="repair_updates",
-    )
-
-    class Meta:
-        ordering = ["-performed_at", "uid"]
-        constraints = [
-            models.CheckConstraint(
-                condition=Q(cost_amount__isnull=True) | Q(cost_amount__gte=0), name="repair_cost_nonnegative"
-            )
-        ]
+    def __str__(self) -> str:
+        return self.title or self.reference

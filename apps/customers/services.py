@@ -1,5 +1,6 @@
 """Customer register commands."""
 
+import re
 from uuid import UUID
 
 from django.contrib.auth.models import AbstractBaseUser
@@ -34,6 +35,26 @@ def _unique_customer_phone(phone: str, exclude_pk: int | None = None):
         raise DuplicateError("Customer phone exists")
 
 
+def normalize_tin(value: str | None) -> str:
+    """Store a TIN as ``123-456-789``; spaces and hyphens in the input are ignored."""
+    digits = re.sub(r"[\s-]", "", value or "")
+    if not digits:
+        return ""
+    if not re.fullmatch(r"\d{9}", digits):
+        raise ValidationError("Enter the TIN as nine digits, for example 123-456-789.")
+    return f"{digits[:3]}-{digits[3:6]}-{digits[6:]}"
+
+
+def _unique_customer_tin(tin: str, exclude_pk: int | None = None) -> None:
+    if not tin:
+        return
+    customers = Customer.all_objects.filter(tin=tin)
+    if exclude_pk is not None:
+        customers = customers.exclude(pk=exclude_pk)
+    if customers.exists():
+        raise DuplicateError("Another customer already has this TIN.")
+
+
 def create_customer(
     *,
     actor: AbstractBaseUser,
@@ -42,6 +63,7 @@ def create_customer(
     email: str | None = "",
     address: str | None = "",
     identification_reference: str | None = "",
+    tin: str | None = "",
 ) -> Customer:
     """Create an active customers with optional contact details."""
     _authorize(actor)
@@ -52,6 +74,8 @@ def create_customer(
     if len(identification_reference) > 120:
         raise ValidationError("Customer reference cannot exceed 120 characters.")
     _unique_customer_phone(phone)
+    tin = normalize_tin(tin)
+    _unique_customer_tin(tin)
 
     customer = Customer(
         name=name,
@@ -59,6 +83,7 @@ def create_customer(
         email=email,
         address=(address or "").strip(),
         identification_reference=(identification_reference or "").strip(),
+        tin=tin,
         created_by=actor,
     )
     customer.save()
@@ -75,6 +100,7 @@ def update_customer(
     address: str | None = None,
     active: bool | None = None,
     identification_reference: str | None = None,
+    tin: str | None = None,
 ) -> Customer:
     """Update supplied fields; use empty text to clear optional contact details."""
     _authorize(actor)
@@ -95,6 +121,9 @@ def update_customer(
             if len(identification_reference.strip()) > 120:
                 raise ValidationError("Customer reference cannot exceed 120 characters.")
             customer.identification_reference = identification_reference.strip()
+        if tin is not None:
+            customer.tin = normalize_tin(tin)
+            _unique_customer_tin(customer.tin, exclude_pk=customer.pk)
 
         customer.updated_by = actor
         if active is not None:

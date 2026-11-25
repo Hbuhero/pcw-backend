@@ -10,6 +10,7 @@ class CustomerInput(graphene.InputObjectType):
     email = graphene.String()
     address = graphene.String()
     identification_reference = graphene.String()
+    tin = graphene.String(description="Taxpayer identification number: nine digits, e.g. 123-456-789.")
     active = graphene.Boolean()
 
 

@@ -1,94 +1,96 @@
-"""Planned obligations and the actual contributions that fulfil them."""
+"""One reported day per rental item, and the contributions that make up its hours."""
 
-from django.conf import settings
 from django.db import models
 from django.db.models import F, Q
 from django.db.models.functions import Mod
 from django.db.models.lookups import Exact
 
 from apps.core.models import BaseModel
+from apps.workdays.rules import SHIFT_MINUTES
 
 
-class PlannedWorkDay(BaseModel):
-    rental_item = models.ForeignKey(
-        "rentals.RentalItem", on_delete=models.PROTECT, related_name="planned_days"
-    )
-    planned_date = models.DateField(db_index=True)
-    category = models.ForeignKey("business_settings.WorkCategory", on_delete=models.PROTECT)
+def _quarter_hours(*fields: str) -> Q:
+    condition = Q()
+    for field in fields:
+        condition &= Exact(Mod(F(field), 15), 0)
+    return condition
+
+
+class WorkEntryKindChoices(models.TextChoices):
+    NORMAL = "NORMAL"
+    RESUME = "RESUME"
+
+
+class WorkDay(BaseModel):
+    """The billing unit: a day's expected hours, fulfilled by one or more entries."""
+
+    rental_item = models.ForeignKey("rentals.RentalItem", on_delete=models.PROTECT, related_name="work_days")
+    work_date = models.DateField(db_index=True)
+    expected_day_minutes = models.PositiveIntegerField(default=SHIFT_MINUTES)
+    expected_night_minutes = models.PositiveIntegerField(default=0)
     expected_extension_minutes = models.PositiveIntegerField(default=0)
-    completed_at = models.DateTimeField(null=True, blank=True)
-    correction_reason = models.TextField(blank=True)
-    completed_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True
-    )
+    notes = models.TextField(blank=True)
 
     class Meta:
-        ordering = ["-planned_date", "uid"]
+        db_table = "workdays_workday"
+        ordering = ["-work_date", "uid"]
         constraints = [
+            models.UniqueConstraint(fields=["rental_item", "work_date"], name="workday_item_date_unique"),
             models.CheckConstraint(
-                condition=Exact(Mod(F("expected_extension_minutes"), 15), 0),
-                name="plan_extension_quarter_hours",
+                condition=_quarter_hours(
+                    "expected_day_minutes", "expected_night_minutes", "expected_extension_minutes"
+                ),
+                name="workday_expected_quarter_hours",
             ),
-            models.UniqueConstraint(fields=["rental_item", "planned_date"], name="workday_item_date_unique"),
             models.CheckConstraint(
-                condition=Q(completed_at__isnull=True, completed_by__isnull=True)
-                | Q(completed_at__isnull=False, completed_by__isnull=False),
-                name="workday_completion_paired",
+                condition=Q(
+                    expected_day_minutes__lte=SHIFT_MINUTES, expected_night_minutes__lte=SHIFT_MINUTES
+                ),
+                name="workday_expected_shifts_within_cap",
             ),
         ]
 
 
 class WorkEntry(BaseModel):
-    planned_work_day = models.ForeignKey(PlannedWorkDay, on_delete=models.PROTECT, related_name="entries")
-    assignment = models.ForeignKey(
-        "rentals.EquipmentAssignment", on_delete=models.PROTECT, related_name="work_entries"
+    """Hours one machine and operator worked; a resume entry finishes an interrupted day later."""
+
+    work_day = models.ForeignKey(WorkDay, on_delete=models.PROTECT, related_name="entries")
+    kind = models.CharField(
+        max_length=6, choices=WorkEntryKindChoices.choices, default=WorkEntryKindChoices.NORMAL
+    )
+    work_date = models.DateField(db_index=True)
+    equipment = models.ForeignKey(
+        "equipments.Equipment", on_delete=models.PROTECT, related_name="work_entries"
     )
     operator = models.ForeignKey("operators.Operator", on_delete=models.PROTECT, related_name="work_entries")
-    work_date = models.DateField(db_index=True)
-    mode = models.CharField(
-        max_length=9, choices=[(value, value) for value in ("NORMAL", "BREAKDOWN", "RESUME")]
-    )
-    actual_base_minutes = models.PositiveIntegerField()
-    actual_extension_minutes = models.PositiveIntegerField(default=0)
-    resumes_breakdown = models.ForeignKey(
-        "breakdowns.BreakdownIncident",
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
-        related_name="resumed_entries",
-    )
+    day_minutes = models.PositiveIntegerField(default=0)
+    night_minutes = models.PositiveIntegerField(default=0)
+    extension_minutes = models.PositiveIntegerField(default=0)
     notes = models.TextField(blank=True)
+    correction_reason = models.TextField(blank=True)
     voided_at = models.DateTimeField(null=True, blank=True)
     void_reason = models.TextField(blank=True)
-    correction_reason = models.TextField(blank=True)
-    attribution_reviewed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
+        db_table = "workdays_workentry"
         ordering = ["-work_date", "-created_at", "uid"]
-        indexes = [models.Index(fields=["planned_work_day", "work_date"], name="entry_plan_date_idx")]
+        indexes = [models.Index(fields=["equipment", "work_date"], name="entry_equipment_date_idx")]
         constraints = [
             models.CheckConstraint(
-                condition=Exact(Mod(F("actual_base_minutes"), 15), 0)
-                & Exact(Mod(F("actual_extension_minutes"), 15), 0),
+                condition=Q(kind__in=WorkEntryKindChoices.values), name="entry_kind_valid"
+            ),
+            models.CheckConstraint(
+                condition=_quarter_hours("day_minutes", "night_minutes", "extension_minutes"),
                 name="entry_quarter_hours",
             ),
             models.CheckConstraint(
-                condition=Q(mode__in=["NORMAL", "BREAKDOWN", "RESUME"]), name="entry_mode_valid"
+                condition=Q(day_minutes__lte=SHIFT_MINUTES, night_minutes__lte=SHIFT_MINUTES)
+                & Q(extension_minutes__lte=1440 - F("day_minutes") - F("night_minutes")),
+                name="entry_within_day",
             ),
             models.CheckConstraint(
-                condition=Q(actual_base_minutes__lte=1440 - F("actual_extension_minutes")),
-                name="entry_total_within_day",
-            ),
-            models.CheckConstraint(
-                condition=Q(mode="BREAKDOWN")
-                | Q(actual_base_minutes__gt=0)
-                | Q(actual_extension_minutes__gt=0),
-                name="entry_positive_normal_resume",
-            ),
-            models.CheckConstraint(
-                condition=Q(mode="RESUME", resumes_breakdown__isnull=False)
-                | Q(mode__in=["NORMAL", "BREAKDOWN"], resumes_breakdown__isnull=True),
-                name="entry_resume_link_valid",
+                condition=Q(day_minutes__gt=0) | Q(night_minutes__gt=0) | Q(extension_minutes__gt=0),
+                name="entry_positive",
             ),
             models.CheckConstraint(
                 condition=Q(voided_at__isnull=True, void_reason="")

@@ -7,7 +7,7 @@
 SHELL := /bin/bash
 
 PYTHON        ?= python3.12
-VENV          ?= venv
+VENV          ?= .venv
 BIN           := $(VENV)/bin
 PY            := $(BIN)/python
 MANAGE        := $(PY) manage.py

@@ -8,7 +8,7 @@ backend test run when a frontend checkout is present.
 
 Run via ``make validate-fe`` or directly:
 
-    venv/bin/python scripts/validate_fe_docs.py [path/to/frontend/src/app]
+    .venv/bin/python scripts/validate_fe_docs.py [path/to/frontend/src/app]
 """
 
 import os

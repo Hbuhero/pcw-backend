@@ -1,43 +1,39 @@
 import graphene
 from graphene_django import DjangoObjectType
 
-from apps.breakdowns.models import BreakdownIncident, RepairUpdate
+from apps.breakdowns.models import Breakdown
 
 
 class BreakdownType(DjangoObjectType):
-    actual_minutes = graphene.Int()
-
-    def resolve_actual_minutes(self, info):
-        from django.db.models import Sum
-
-        totals = self.source_work_entry.planned_work_day.entries.filter(voided_at__isnull=True).aggregate(
-            base=Sum("actual_base_minutes"), extension=Sum("actual_extension_minutes")
-        )
-        return (totals["base"] or 0) + (totals["extension"] or 0)
-
     equipment_uid = graphene.UUID()
     equipment_code = graphene.String()
     equipment_name = graphene.String()
+    work_day_uid = graphene.UUID()
+    work_date = graphene.Date()
     rental_uid = graphene.UUID()
+    rental_reference = graphene.String()
+    rental_title = graphene.String()
     item_uid = graphene.UUID()
-    root_uid = graphene.UUID()
-    planned_work_day_uid = graphene.UUID()
-    expected_category_uid = graphene.UUID()
-    expected_category_name = graphene.String()
-    expected_extension_minutes = graphene.Int()
-    expected_complete = graphene.Boolean()
+    currency_code = graphene.String()
+    open = graphene.Boolean()
+    replacement_equipment_uid = graphene.UUID()
+    replacement_equipment_code = graphene.String()
+    replacement_equipment_name = graphene.String()
+    replacement_from = graphene.Date()
 
     class Meta:
-        model = BreakdownIncident
+        model = Breakdown
         fields = (
             "uid",
             "reference",
+            "title",
             "occurred_at",
+            "resolved_at",
             "description",
-            "repair_status",
-            "repair_completed_at",
-            "ready_for_work_at",
-            "correction_reason",
+            "repair_notes",
+            "repair_cost",
+            "created_at",
+            "updated_at",
         )
 
     def resolve_equipment_uid(self, info):
@@ -49,58 +45,44 @@ class BreakdownType(DjangoObjectType):
     def resolve_equipment_name(self, info):
         return self.equipment.name
 
+    def resolve_work_day_uid(self, info):
+        return self.work_day.uid if self.work_day_id else None
+
+    def resolve_work_date(self, info):
+        return self.work_day.work_date if self.work_day_id else None
+
     def resolve_rental_uid(self, info):
-        return self.source_work_entry.planned_work_day.rental_item.rental.uid
+        return self.work_day.rental_item.rental.uid if self.work_day_id else None
+
+    def resolve_rental_reference(self, info):
+        return self.work_day.rental_item.rental.reference if self.work_day_id else None
+
+    def resolve_rental_title(self, info):
+        return self.work_day.rental_item.rental.title if self.work_day_id else None
 
     def resolve_item_uid(self, info):
-        return self.source_work_entry.planned_work_day.rental_item.uid
-
-    def resolve_root_uid(self, info):
-        return self.source_work_entry.uid
-
-    def resolve_planned_work_day_uid(self, info):
-        return self.source_work_entry.planned_work_day.uid
-
-    def resolve_expected_category_uid(self, info):
-        return self.expected_category.uid
-
-    def resolve_expected_category_name(self, info):
-        return self.expected_category.name
-
-    def resolve_expected_extension_minutes(self, info):
-        return self.expected_extension_minutes_snapshot
-
-    def resolve_expected_complete(self, info):
-        return self.source_work_entry.planned_work_day.completed_at is not None
-
-
-class RepairUpdateType(DjangoObjectType):
-    breakdown_uid = graphene.UUID()
-    currency_code = graphene.String()
-    author = graphene.String()
-
-    class Meta:
-        model = RepairUpdate
-        fields = (
-            "uid",
-            "performed_at",
-            "resulting_status",
-            "description",
-            "cost_amount",
-        )
-
-    def resolve_breakdown_uid(self, info):
-        return self.breakdown.uid
+        return self.work_day.rental_item.uid if self.work_day_id else None
 
     def resolve_currency_code(self, info):
         return self.currency_id
 
-    def resolve_author(self, info):
-        return self.created_by.get_full_name() if self.created_by_id else ""
+    def resolve_open(self, info):
+        return self.resolved_at is None
+
+    def resolve_replacement_equipment_uid(self, info):
+        return self.replacement_period.equipment.uid if self.replacement_period_id else None
+
+    def resolve_replacement_equipment_code(self, info):
+        return self.replacement_period.equipment.code if self.replacement_period_id else None
+
+    def resolve_replacement_equipment_name(self, info):
+        return self.replacement_period.equipment.name if self.replacement_period_id else None
+
+    def resolve_replacement_from(self, info):
+        return self.replacement_period.start_date if self.replacement_period_id else None
 
 
 class BreakdownSummaryType(graphene.ObjectType):
     open = graphene.Int()
-    awaiting = graphene.Int()
-    replacements = graphene.Int()
-    interrupted = graphene.Int()
+    resolved = graphene.Int()
+    interrupting_work = graphene.Int(description="Open breakdowns that interrupted a work day.")

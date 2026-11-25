@@ -26,7 +26,7 @@ class MaintenanceTask(BaseModel):
     )
     notes = models.TextField(blank=True)
     breakdown = models.ForeignKey(
-        "breakdowns.BreakdownIncident",
+        "breakdowns.Breakdown",
         on_delete=models.PROTECT,
         null=True,
         blank=True,

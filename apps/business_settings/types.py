@@ -1,7 +1,7 @@
 import graphene
 from graphene_django import DjangoObjectType
 
-from apps.business_settings.models import Currency, WorkCategory
+from apps.business_settings.models import Currency
 
 
 class CurrencyType(DjangoObjectType):
@@ -26,17 +26,3 @@ class CurrencyType(DjangoObjectType):
 
     def resolve_updated_by_name(self, info):
         return self.updated_by.get_full_name() if self.updated_by_id else ""
-
-
-class WorkCategoryType(DjangoObjectType):
-    class Meta:
-        model = WorkCategory
-        fields = (
-            "uid",
-            "name",
-            "minimum_base_minutes",
-            "maximum_base_minutes",
-            "active",
-            "created_at",
-            "updated_at",
-        )

@@ -19,9 +19,9 @@ class RentalInput(graphene.InputObjectType):
     customer_uid = graphene.UUID()
     site_name = graphene.String()
     site_address = graphene.String()
-    period_type = RentalPeriodEnum()
+    period_type = RentalPeriodEnum(description="Deprecated: every rental is OPEN_ENDED; omit it.")
     start_date = graphene.Date()
-    planned_end_date = graphene.Date()
+    planned_end_date = graphene.Date(description="Optional and informational; work can be logged after it.")
     operator_payment_mode = OperatorPaymentModeEnum()
     notes = graphene.String()
     items = graphene.List(graphene.NonNull(RentalItemInput))
@@ -44,33 +44,28 @@ class CancelRentalInput(graphene.InputObjectType):
     reason = graphene.String(required=True)
 
 
-class CompleteRentalInput(graphene.InputObjectType):
+class EndRentalInput(graphene.InputObjectType):
     uid = graphene.UUID(required=True)
-    completed_on = graphene.Date(required=True)
+    ended_on = graphene.Date(required=True, description="The last day on hire.")
+    reason = graphene.String()
 
 
-class ReleaseRentalEquipmentInput(graphene.InputObjectType):
-    assignment_uid = graphene.UUID(required=True)
-    released_at = graphene.DateTime(required=True)
+class ReleaseHirePeriodInput(graphene.InputObjectType):
+    uid = graphene.UUID(required=True)
+    last_day = graphene.Date(required=True, description="The last day this machine works for the item.")
+    notes = graphene.String()
 
 
-class ReplaceRentalEquipmentInput(graphene.InputObjectType):
+class ReturnRentalItemInput(graphene.InputObjectType):
     item_uid = graphene.UUID(required=True)
-    current_assignment_uid = graphene.UUID(required=True)
-    breakdown_uid = graphene.UUID(required=True)
-    replacement_equipment_uid = graphene.UUID(required=True)
-    effective_at = graphene.DateTime(required=True)
-    reason = graphene.String(required=True)
-
-
-class EndRentalReplacementInput(graphene.InputObjectType):
-    assignment_uid = graphene.UUID(required=True)
-    effective_at = graphene.DateTime(required=True)
-    return_to_original = graphene.Boolean(required=True)
-    end_notes = graphene.String()
+    from_date = graphene.Date(required=True)
+    equipment_uid = graphene.UUID(
+        description="A substitute continuing the item's work; omit for the item's own machine."
+    )
+    notes = graphene.String()
 
 
 class ExtendRentalInput(graphene.InputObjectType):
     uid = graphene.UUID(required=True)
-    planned_end_date = graphene.Date(required=True)
+    planned_end_date = graphene.Date(description="The new planned end; null clears it.")
     reason = graphene.String(required=True)

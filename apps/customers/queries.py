@@ -48,6 +48,7 @@ class Query(graphene.ObjectType):
                     | Q(email__icontains=term)
                     | Q(address__icontains=term)
                     | Q(identification_reference__icontains=term)
+                    | Q(tin__icontains=term)
                 )
 
         customers = selectors.customers_queryset(

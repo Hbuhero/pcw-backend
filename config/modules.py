@@ -37,6 +37,7 @@ PROJECT_MODULES = (
     "apps.breakdowns",
     "apps.maintenance",
     "apps.dashboard",
+    "apps.worksheets",
     # <scaffold:project-modules>
 )
 

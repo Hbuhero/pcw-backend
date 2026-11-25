@@ -1,14 +1,14 @@
-"""Authorize, lock and change rental agreements through explicit operations."""
+"""Authorize, lock and change rental agreements and their hire periods."""
 
 from collections.abc import Sequence
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import NotRequired, TypedDict
 from uuid import UUID
 
 from django.apps import apps
 from django.contrib.auth.models import AbstractBaseUser
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -18,11 +18,10 @@ from apps.core.context import acting_as
 from apps.core.exceptions import NotFoundError, ValidationError
 from apps.core.validators import validate_rate_amount
 from apps.customers.models import Customer
-from apps.equipments.models import Equipment
-from apps.equipments.selectors import availability_queryset
+from apps.equipments.models import Equipment, EquipmentUnavailability
 from apps.rentals.enums import OperatorPaymentModeChoices, RentalPeriodChoices, RentalStatusChoices
-from apps.rentals.models import EquipmentAssignment, Rental, RentalItem
-from apps.rentals.permissions import MANAGE_RENTALS, REPLACE_RENTAL_EQUIPMENT
+from apps.rentals.models import HirePeriod, Rental, RentalItem
+from apps.rentals.permissions import MANAGE_RENTALS
 
 AGREEMENT_FIELDS = frozenset(
     {
@@ -36,6 +35,7 @@ AGREEMENT_FIELDS = frozenset(
         "notes",
     }
 )
+OVERLAP_CONSTRAINT = "hire_period_equipment_no_overlap"
 
 
 class NewRentalItem(TypedDict):
@@ -60,6 +60,11 @@ def _get_rental(*, uid: UUID, lock: bool = False) -> Rental:
     return rental
 
 
+def _require_active(rental: Rental) -> None:
+    if rental.status != RentalStatusChoices.ACTIVE.value:
+        raise ValidationError("Only an active rental can be changed this way.")
+
+
 def _get_customer(*, uid: UUID) -> Customer:
     customer = Customer.objects.select_for_update().filter(uid=uid, active=True).first()
     if customer is None:
@@ -81,44 +86,31 @@ def _validate_terms(
     planned_end_date: date | None,
     operator_payment_mode: str,
 ) -> None:
-    if period_type not in RentalPeriodChoices.values():
-        raise ValidationError("Select a supported rental period.")
+    if period_type != RentalPeriodChoices.OPEN_ENDED.value:
+        raise ValidationError("Every rental is open-ended; set an optional planned end date instead.")
     if operator_payment_mode not in OperatorPaymentModeChoices.values():
         raise ValidationError("Select a supported operator payment mode.")
     if type(start_date) is not date:
         raise ValidationError("Supply a rental start date.")
-    if period_type == RentalPeriodChoices.FIXED.value:
-        if type(planned_end_date) is not date or planned_end_date < start_date:
-            raise ValidationError("A fixed rental requires an end date on or after its start.")
-    elif planned_end_date is not None:
-        raise ValidationError("An open-ended rental cannot have a planned end date.")
+    # The planned end is informational: hires stay open until the rental is explicitly ended.
+    if planned_end_date is not None and (type(planned_end_date) is not date or planned_end_date < start_date):
+        raise ValidationError("The planned end date must be on or after the start date.")
 
 
-def _rental_start_time(start_date: date) -> datetime:
-    return timezone.make_aware(datetime.combine(start_date, time.min), timezone.get_default_timezone())
-
-
-def _lock_equipment(*, uids: Sequence[UUID]) -> list[Equipment]:
-    rows = list(Equipment.objects.select_for_update().filter(uid__in=uids).order_by("pk"))
-    if len(rows) != len(set(uids)):
+def _lock_equipment(*, pks: Sequence[int] = (), uids: Sequence[UUID] = ()) -> list[Equipment]:
+    """Lock machines in primary-key order, the lock order every hire and work writer uses."""
+    rows = list(Equipment.objects.select_for_update().filter(Q(pk__in=pks) | Q(uid__in=uids)).order_by("pk"))
+    if not set(pks) <= {row.pk for row in rows} or not set(uids) <= {row.uid for row in rows}:
         raise NotFoundError("One or more equipment records were not found.", code=10100)
     return rows
 
 
-def _validate_allocation(
-    *,
-    equipment: Equipment,
-    start: datetime,
-    exclude_rental_id: int | None = None,
-) -> None:
-    # Treat planned end as a forecast, never as evidence of physical return.
-    eligible = availability_queryset(
-        start=start,
-        exclude_rental_id=exclude_rental_id,
-        filters=Q(pk=equipment.pk, available_for_assignment=True),
-    ).exists()
-    if not eligible:
-        raise ValidationError(f"Equipment {equipment.code} is unavailable for this rental.", code=10503)
+def _lock_rental_equipment(rental: Rental) -> None:
+    pks = set(rental.items.values_list("equipment_id", flat=True))
+    pks |= set(
+        HirePeriod.all_objects.filter(rental_item__rental=rental).values_list("equipment_id", flat=True)
+    )
+    _lock_equipment(pks=sorted(pks))
 
 
 def _get_currency(*, code: str | None) -> Currency:
@@ -128,39 +120,37 @@ def _get_currency(*, code: str | None) -> Currency:
     return currency
 
 
-def _validate_item_allocation(*, equipment: Equipment, item: RentalItem, start: datetime) -> None:
-    """Exclude this item while retaining other commitments within its agreement."""
-    _validate_allocation(equipment=equipment, start=start, exclude_rental_id=item.rental_id)
-    other_items = RentalItem.all_objects.filter(
-        rental_id=item.rental_id,
-        original_equipment=equipment,
-    ).exclude(pk=item.pk)
-    if other_items.exists():
-        raise ValidationError("This equipment is an original contracted item on the same rental.")
-    other_holds = (
-        EquipmentAssignment.all_objects.filter(
-            equipment=equipment,
-            rental_item__rental_id=item.rental_id,
+def save_hire_period(period: HirePeriod) -> HirePeriod:
+    """Check overlap for a friendly message; the exclusion constraint guards the race."""
+    clashes = HirePeriod.objects.filter(equipment_id=period.equipment_id).exclude(pk=period.pk)
+    clashes = clashes.filter(Q(end_date__isnull=True) | Q(end_date__gte=period.start_date))
+    if period.end_date is not None:
+        clashes = clashes.filter(start_date__lte=period.end_date)
+    clash = clashes.select_related("rental_item__rental", "equipment").order_by("start_date").first()
+    if clash is not None:
+        until = clash.end_date or "the end of that rental"
+        raise ValidationError(
+            f"Equipment {clash.equipment.code} is on hire to {clash.rental_item.rental.reference} "
+            f"from {clash.start_date} to {until}.",
+            code=10503,
         )
-        .exclude(rental_item=item)
-        .filter(Q(equipment_released_at__isnull=True) | Q(equipment_released_at__gt=start))
-    )
-    if other_holds.exists():
-        raise ValidationError("Another item on this rental still holds or reserves this machine.")
+    try:
+        with transaction.atomic():
+            period.save()
+    except IntegrityError as error:
+        if OVERLAP_CONSTRAINT in str(error):
+            raise ValidationError("This equipment is already on hire for those dates.", code=10503) from error
+        raise
+    return period
 
 
-def _validate_activity_integration(*, rental: Rental) -> None:
-    """Reject changes that would rewrite existing operational evidence."""
-    WorkEntry = apps.get_model("workdays", "WorkEntry")
-    if WorkEntry.objects.filter(
-        planned_work_day__rental_item__rental=rental, voided_at__isnull=True
-    ).exists():
-        raise ValidationError("This rental has recorded work; only an explicit period extension is allowed.")
-    BreakdownIncident = apps.get_model("breakdowns", "BreakdownIncident")
-    if BreakdownIncident.objects.filter(
-        source_work_entry__planned_work_day__rental_item__rental=rental
-    ).exists():
-        raise ValidationError("This rental has incident history that must be retained.")
+def _work_model(name: str):
+    # The work log sits above rentals; resolve it lazily to keep dependencies one way.
+    return apps.get_model("workdays", name)
+
+
+def _has_work(rental: Rental) -> bool:
+    return _work_model("WorkDay").objects.filter(rental_item__rental=rental).exists()
 
 
 def create_rental(
@@ -168,17 +158,18 @@ def create_rental(
     actor: AbstractBaseUser,
     customer_uid: UUID,
     site_name: str,
-    period_type: str,
     start_date: date,
     operator_payment_mode: str,
     items: Sequence[NewRentalItem],
+    period_type: str | None = None,
     planned_end_date: date | None = None,
     site_address: str | None = "",
     notes: str | None = "",
 ) -> Rental:
-    """Create an agreement atomically; callers supply required fields and typed item dictionaries."""
+    """Create an agreement and hire each machine over its dates; past and future rentals alike."""
     require_permission(actor=actor, permission=MANAGE_RENTALS)
     normalized_site = _validate_site_name(site_name)
+    period_type = period_type or RentalPeriodChoices.OPEN_ENDED.value
     _validate_terms(
         period_type=period_type,
         start_date=start_date,
@@ -190,18 +181,17 @@ def create_rental(
     equipment_uids = [item["equipment_uid"] for item in items]
     if not equipment_uids or len(set(equipment_uids)) != len(equipment_uids):
         raise ValidationError("Supply at least one item and include each equipment only once.")
-    start = _rental_start_time(start_date)
 
     with transaction.atomic(), acting_as(actor):
-        equipment_rows = _lock_equipment(uids=equipment_uids)
-        equipment_by_uid = {row.uid: row for row in equipment_rows}
+        equipment_by_uid = {row.uid: row for row in _lock_equipment(uids=equipment_uids)}
         customer = _get_customer(uid=customer_uid)
 
-        # Validate every item before creating the agreement or any reservation.
+        # Validate every price before creating the agreement or any hire.
         prepared_items = []
         for item in items:
             equipment = equipment_by_uid[item["equipment_uid"]]
-            _validate_allocation(equipment=equipment, start=start)
+            if not equipment.active:
+                raise ValidationError(f"Equipment {equipment.code} is inactive.", code=10503)
             if "reviewed_daily_rate" in item and (
                 item["reviewed_daily_rate"] != equipment.daily_rate
                 or (item.get("reviewed_currency_code") or None) != (equipment.currency or None)
@@ -213,14 +203,12 @@ def create_rental(
             amount = equipment.daily_rate if agreed_daily_rate is None else agreed_daily_rate
             currency_code = item.get("currency_code")
             currency = _get_currency(code=equipment.currency if currency_code is None else currency_code)
-            if agreed_daily_rate is None and amount is not None:
-                if currency.code != (equipment.currency or "").strip().upper():
-                    raise ValidationError("A copied catalogue price must retain its catalogue currency.")
+            copied_price = agreed_daily_rate is None and amount is not None
+            if copied_price and currency.code != (equipment.currency or "").strip().upper():
+                raise ValidationError("A copied catalogue price must retain its catalogue currency.")
             if amount is not None:
                 amount = validate_rate_amount(
-                    amount,
-                    decimal_places=currency.decimal_places,
-                    label="Agreed daily rate",
+                    amount, decimal_places=currency.decimal_places, label="Agreed daily rate"
                 )
             prepared_items.append((equipment, amount, currency))
 
@@ -236,15 +224,10 @@ def create_rental(
         )
         for equipment, amount, currency in prepared_items:
             item = RentalItem.objects.create(
-                rental=rental,
-                original_equipment=equipment,
-                agreed_daily_rate=amount,
-                currency=currency,
+                rental=rental, equipment=equipment, agreed_daily_rate=amount, currency=currency
             )
-            EquipmentAssignment.objects.create(
-                rental_item=item,
-                equipment=equipment,
-                effective_from=start,
+            save_hire_period(
+                HirePeriod(rental_item=item, equipment=equipment, start_date=start_date, end_date=None)
             )
     return rental
 
@@ -264,7 +247,7 @@ def update_rental(
     notes: str | None = None,
     items: Sequence[RentalItemChange] = (),
 ) -> Rental:
-    """Patch supplied metadata and existing items; dictionary keys identify supplied price fields."""
+    """Patch supplied metadata and item prices; agreement dates move only before any work."""
     require_permission(actor=actor, permission=MANAGE_RENTALS)
     if supplied_fields - AGREEMENT_FIELDS:
         raise ValidationError("Unsupported rental update fields.")
@@ -273,8 +256,7 @@ def update_rental(
     existing = _get_rental(uid=uid)
 
     with transaction.atomic(), acting_as(actor):
-        equipment_uids = list(existing.items.values_list("original_equipment__uid", flat=True))
-        equipment_rows = _lock_equipment(uids=equipment_uids)
+        _lock_rental_equipment(existing)
         rental = _get_rental(uid=uid, lock=True)
         if rental.status == RentalStatusChoices.CANCELLED.value:
             raise ValidationError("A cancelled rental cannot be edited.")
@@ -283,21 +265,20 @@ def update_rental(
         customer = rental.customer
         if "customer_uid" in supplied_fields:
             customer = _get_customer(uid=customer_uid)
-        start_changed = "start_date" in supplied_fields and start_date != rental.start_date
+        # Only the start moves hires; the planned end is a note that never limits work.
+        dates_changed = "start_date" in supplied_fields and start_date != rental.start_date
         terms_changed = (
-            customer.pk != rental.customer_id
-            or start_changed
-            or ("period_type" in supplied_fields and period_type != rental.period_type)
-            or ("planned_end_date" in supplied_fields and planned_end_date != rental.planned_end_date)
+            dates_changed
+            or customer.pk != rental.customer_id
             or (
                 "operator_payment_mode" in supplied_fields
                 and operator_payment_mode != rental.operator_payment_mode
             )
         )
         if terms_changed:
-            if rental.status != RentalStatusChoices.ACTIVE.value:
-                raise ValidationError("Agreement terms cannot change after work or closure.")
-            _validate_activity_integration(rental=rental)
+            _require_active(rental)
+            if _has_work(rental):
+                raise ValidationError("This rental has recorded work; only an explicit extension is allowed.")
 
         # Validate a complete proposed agreement while preserving omitted fields.
         rental.customer = customer
@@ -305,14 +286,14 @@ def update_rental(
             rental.site_name = _validate_site_name(site_name)
         if "site_address" in supplied_fields:
             rental.site_address = (site_address or "").strip()
-        if "period_type" in supplied_fields:
-            rental.period_type = period_type
-        if "start_date" in supplied_fields:
-            rental.start_date = start_date
-        if "planned_end_date" in supplied_fields:
-            rental.planned_end_date = planned_end_date
-        if "operator_payment_mode" in supplied_fields:
-            rental.operator_payment_mode = operator_payment_mode
+        for field, value in (
+            ("period_type", period_type),
+            ("start_date", start_date),
+            ("planned_end_date", planned_end_date),
+            ("operator_payment_mode", operator_payment_mode),
+        ):
+            if field in supplied_fields:
+                setattr(rental, field, value)
         if "notes" in supplied_fields:
             rental.notes = (notes or "").strip()
         _validate_terms(
@@ -322,20 +303,14 @@ def update_rental(
             operator_payment_mode=rental.operator_payment_mode,
         )
 
-        if start_changed:
-            assignments = EquipmentAssignment.all_objects.filter(rental_item__rental=rental)
-            if assignments.filter(
-                Q(replaces_assignment__isnull=False)
-                | Q(effective_until__isnull=False)
-                | Q(equipment_released_at__isnull=False)
-            ).exists():
-                raise ValidationError("The start date cannot change after an assignment transition.")
-            start = _rental_start_time(rental.start_date)
-            for equipment in equipment_rows:
-                _validate_allocation(equipment=equipment, start=start, exclude_rental_id=rental.pk)
-            for assignment in assignments:
-                assignment.effective_from = start
-                assignment.save(update_fields=["effective_from"])
+        if dates_changed:
+            for item in rental.items.all():
+                periods = list(item.hire_periods.all())
+                if len(periods) != 1:
+                    raise ValidationError("Dates cannot change after an item was released or returned.")
+                period = periods[0]
+                period.start_date = rental.start_date
+                save_hire_period(period)
 
         item_rows = {item.uid: item for item in rental.items.select_related("currency")}
         for change in items:
@@ -358,16 +333,13 @@ def update_rental(
             currency = _get_currency(code=change.get("currency_code", item.currency_id))
             if amount is not None:
                 amount = validate_rate_amount(
-                    amount,
-                    decimal_places=currency.decimal_places,
-                    label="Agreed daily rate",
+                    amount, decimal_places=currency.decimal_places, label="Agreed daily rate"
                 )
             if amount == item.agreed_daily_rate and currency.code == item.currency_id:
                 continue
 
-            # TODO(invoice): Reject changes to agreed_daily_rate or currency when a
-            # FINALISED invoice references this rental item. Implement the check with
-            # invoice finalisation under the same rental lock.
+            # TODO(invoice): Reject price changes once a FINALISED invoice references
+            # this item; implement the check with invoice finalisation under this lock.
             item.agreed_daily_rate = amount
             item.currency = currency
             item.save(update_fields=["agreed_daily_rate", "currency"])
@@ -375,8 +347,62 @@ def update_rental(
     return rental
 
 
+def extend_rental(
+    *, actor: AbstractBaseUser, uid: UUID, planned_end_date: date | None, reason: str
+) -> Rental:
+    """Set or clear an active rental's planned end; it is informational and never stops work logs."""
+    require_permission(actor=actor, permission=MANAGE_RENTALS)
+    if not reason.strip():
+        raise ValidationError("Explain the change to the planned end date.")
+    with transaction.atomic(), acting_as(actor):
+        rental = _get_rental(uid=uid, lock=True)
+        _require_active(rental)
+        _validate_terms(
+            period_type=rental.period_type,
+            start_date=rental.start_date,
+            planned_end_date=planned_end_date,
+            operator_payment_mode=rental.operator_payment_mode,
+        )
+        rental.planned_end_date = planned_end_date
+        label = str(planned_end_date) if planned_end_date else "none"
+        rental.notes = (rental.notes + f"\nPlanned end set to {label}: " + reason.strip()).strip()
+        rental.save()
+        return rental
+
+
+def end_rental(*, actor: AbstractBaseUser, uid: UUID, ended_on: date, reason: str = "") -> Rental:
+    """Record the last day on hire; every machine is free from the next day."""
+    require_permission(actor=actor, permission=MANAGE_RENTALS)
+    previous = _get_rental(uid=uid)
+    with transaction.atomic(), acting_as(actor):
+        _lock_rental_equipment(previous)
+        rental = _get_rental(uid=uid, lock=True)
+        _require_active(rental)
+        if type(ended_on) is not date or ended_on < rental.start_date or ended_on > timezone.localdate():
+            raise ValidationError("The end date must fall between the rental start and today.")
+        WorkEntry = _work_model("WorkEntry")
+        later_work = WorkEntry.objects.filter(
+            work_day__rental_item__rental=rental, voided_at__isnull=True
+        ).filter(Q(work_date__gt=ended_on) | Q(work_day__work_date__gt=ended_on))
+        if later_work.exists():
+            raise ValidationError("Work is recorded after this end date. Void or correct it first.")
+
+        for period in HirePeriod.objects.filter(rental_item__rental=rental):
+            if period.start_date > ended_on:
+                period.delete()
+            elif period.end_date is None or period.end_date > ended_on:
+                period.end_date = ended_on
+                period.save(update_fields=["end_date"])
+        rental.status = RentalStatusChoices.ENDED.value
+        rental.ended_on = ended_on
+        if reason.strip():
+            rental.notes = (rental.notes + "\nEnded: " + reason.strip()).strip()
+        rental.save()
+        return rental
+
+
 def cancel_rental(*, actor: AbstractBaseUser, uid: UUID, reason: str) -> Rental:
-    """Cancel before work/documents and retain any physical hold already begun."""
+    """Cancel an agreement that never worked; its hires stop blocking the machines."""
     require_permission(actor=actor, permission=MANAGE_RENTALS)
     normalized_reason = reason.strip()
     if not normalized_reason:
@@ -384,224 +410,278 @@ def cancel_rental(*, actor: AbstractBaseUser, uid: UUID, reason: str) -> Rental:
     existing = _get_rental(uid=uid)
 
     with transaction.atomic(), acting_as(actor):
-        equipment_uids = list(
-            EquipmentAssignment.all_objects.filter(rental_item__rental=existing)
-            .values_list("equipment__uid", flat=True)
-            .distinct()
-        )
-        _lock_equipment(uids=equipment_uids)
+        _lock_rental_equipment(existing)
         rental = _get_rental(uid=uid, lock=True)
-        if rental.status != RentalStatusChoices.ACTIVE.value:
-            raise ValidationError("Only an active rental can be cancelled.")
-        _validate_activity_integration(rental=rental)
-
-        now = timezone.now()
-        for assignment in EquipmentAssignment.all_objects.filter(
-            rental_item__rental=rental, effective_until__isnull=True
-        ):
-            assignment.effective_until = max(now, assignment.effective_from)
-            assignment.end_notes = normalized_reason
-            assignment.save(update_fields=["effective_until", "end_notes"])
+        _require_active(rental)
+        if _has_work(rental):
+            raise ValidationError("This rental has recorded work; end it instead of cancelling it.")
+        for period in HirePeriod.objects.filter(rental_item__rental=rental):
+            period.delete()
         rental.status = RentalStatusChoices.CANCELLED.value
-        rental.cancelled_at = now
+        rental.cancelled_at = timezone.now()
         rental.cancellation_reason = normalized_reason
         rental.save(update_fields=["status", "cancelled_at", "cancellation_reason"])
     return rental
 
 
-def release_rental_equipment(
-    *,
-    actor: AbstractBaseUser,
-    assignment_uid: UUID,
-    released_at: datetime,
-) -> EquipmentAssignment:
-    """Record a physical return without changing repair status or other commitments."""
-    require_permission(actor=actor, permission=MANAGE_RENTALS)
-    if not isinstance(released_at, datetime) or timezone.is_naive(released_at):
-        raise ValidationError("Release time must be a timezone-aware datetime.")
-    if released_at > timezone.now():
-        raise ValidationError("A physical return cannot be recorded in the future.")
-    existing = (
-        EquipmentAssignment.objects.select_related("equipment", "rental_item__rental")
-        .filter(uid=assignment_uid)
-        .first()
+def end_hire_period(*, period: HirePeriod, last_day: date) -> HirePeriod:
+    """Make ``last_day`` a locked period's final day; callers hold the machine and rental locks."""
+    later_work = _work_model("WorkEntry").objects.filter(
+        work_day__rental_item_id=period.rental_item_id,
+        equipment_id=period.equipment_id,
+        voided_at__isnull=True,
+        work_date__gt=last_day,
     )
-    if existing is None:
-        raise NotFoundError("Equipment assignment not found.", code=10502)
+    if period.end_date is not None:
+        later_work = later_work.filter(work_date__lte=period.end_date)
+    if later_work.exists():
+        raise ValidationError("This machine has work recorded after that day. Void or correct it first.")
+    period.end_date = last_day
+    period.save(update_fields=["end_date", "notes"])
+    return period
 
-    with transaction.atomic(), acting_as(actor):
-        _lock_equipment(uids=[existing.equipment.uid])
-        _get_rental(uid=existing.rental_item.rental.uid, lock=True)
-        assignment = EquipmentAssignment.objects.select_for_update().get(pk=existing.pk)
-        if assignment.effective_until is None or released_at < assignment.effective_until:
-            raise ValidationError("Release requires an ended interval and cannot precede its end.")
-        if assignment.equipment_released_at is not None:
-            raise ValidationError("This physical return has already been recorded.")
 
-        # One return closes this item's earlier unreleased intervals for the same machine.
-        held_intervals = list(
-            EquipmentAssignment.all_objects.filter(
-                rental_item_id=assignment.rental_item_id,
-                equipment_id=assignment.equipment_id,
-                equipment_released_at__isnull=True,
-                effective_from__lte=released_at,
-            ).order_by("effective_from", "pk")
+def _require_logged_through(*, period: HirePeriod, last_day: date) -> None:
+    """Every hired day up to the release must be reported; no-work and whole-day-down days count."""
+    zone = timezone.get_default_timezone()
+    first, last = period.start_date, min(last_day, timezone.localdate())
+    if last < first:
+        return
+    logged = set(
+        _work_model("WorkDay")
+        .objects.filter(rental_item_id=period.rental_item_id, work_date__range=(first, last))
+        .values_list("work_date", flat=True)
+    )
+    blocks = list(
+        EquipmentUnavailability.objects.filter(
+            equipment_id=period.equipment_id,
+            started_at__lt=timezone.make_aware(datetime.combine(last + timedelta(days=1), time.min), zone),
         )
-        if any(row.effective_until is None or row.effective_until > released_at for row in held_intervals):
-            raise ValidationError("The equipment is still performing work at the requested release time.")
-        for held_interval in held_intervals:
-            held_interval.equipment_released_at = released_at
-            held_interval.save(update_fields=["equipment_released_at"])
-        assignment.refresh_from_db()
-    return assignment
-
-
-def complete_rental(*, actor: AbstractBaseUser, uid: UUID, completed_on: date) -> Rental:
-    """Reserve the explicit lifecycle API until workday closure checks are implemented."""
-    require_permission(actor=actor, permission=MANAGE_RENTALS)
-    _get_rental(uid=uid)
-    raise ValidationError(
-        "Completion remains blocked until authoritative billing eligibility is implemented.", code=10504
+        .filter(
+            Q(ended_at__isnull=True)
+            | Q(ended_at__gt=timezone.make_aware(datetime.combine(first, time.min), zone))
+        )
+        .values_list("started_at", "ended_at")
     )
+    missing = []
+    day = first
+    while day <= last:
+        start = timezone.make_aware(datetime.combine(day, time.min), zone)
+        down = any(
+            began <= start and (ended is None or ended >= start + timedelta(days=1))
+            for began, ended in blocks
+        )
+        if day not in logged and not down:
+            missing.append(day)
+        day += timedelta(days=1)
+    if missing:
+        shown = ", ".join(str(value) for value in missing[:5]) + (" …" if len(missing) > 5 else "")
+        raise ValidationError(f"Log these days before releasing the machine (no-work days count): {shown}")
 
 
-def replace_rental_equipment(
+def release_hire_period(*, actor: AbstractBaseUser, uid: UUID, last_day: date, notes: str = "") -> HirePeriod:
+    """End a machine's hire early, e.g. to lend it to another rental; it is free from the next day."""
+    require_permission(actor=actor, permission=MANAGE_RENTALS)
+    previous = HirePeriod.objects.select_related("rental_item__rental").filter(uid=uid).first()
+    if previous is None:
+        raise NotFoundError("Hire period not found.", code=10502)
+    with transaction.atomic(), acting_as(actor):
+        _lock_equipment(pks=[previous.equipment_id])
+        rental = _get_rental(uid=previous.rental_item.rental.uid, lock=True)
+        _require_active(rental)
+        period = HirePeriod.objects.select_for_update().get(pk=previous.pk)
+        if type(last_day) is not date or last_day < period.start_date:
+            raise ValidationError("The last day cannot precede the start of this hire.")
+        if period.end_date is not None and last_day >= period.end_date:
+            raise ValidationError("The last day must come before this hire's current end.")
+        _require_logged_through(period=period, last_day=last_day)
+        if notes.strip():
+            period.notes = (period.notes + "\nReleased: " + notes.strip()).strip()
+        return end_hire_period(period=period, last_day=last_day)
+
+
+def return_rental_item(
     *,
     actor: AbstractBaseUser,
     item_uid: UUID,
-    current_assignment_uid: UUID,
-    breakdown_uid: UUID,
-    replacement_equipment_uid: UUID,
-    effective_at: datetime,
-    reason: str,
-) -> EquipmentAssignment:
-    """Hand work to a substitute while retaining the agreement and physical holds."""
-    require_permission(actor=actor, permission=REPLACE_RENTAL_EQUIPMENT)
-    if not reason.strip() or timezone.is_naive(effective_at) or effective_at > timezone.now():
-        raise ValidationError("Supply a reason and timezone-aware, nonfuture handover time.")
-    item = RentalItem.objects.select_related("rental", "original_equipment").filter(uid=item_uid).first()
-    current = EquipmentAssignment.objects.filter(uid=current_assignment_uid, rental_item=item).first()
-    replacement = Equipment.objects.filter(uid=replacement_equipment_uid, active=True).first()
-    if item is None or current is None or replacement is None:
-        raise NotFoundError("Select an existing item, assignment and active substitute.")
-    BreakdownIncident = apps.get_model("breakdowns", "BreakdownIncident")
-    WorkEntry = apps.get_model("workdays", "WorkEntry")
+    from_date: date,
+    equipment_uid: UUID | None = None,
+    notes: str = "",
+) -> HirePeriod:
+    """Put the item's machine, or a substitute continuing its work, back on hire until the rental ends."""
+    require_permission(actor=actor, permission=MANAGE_RENTALS)
+    item = RentalItem.objects.select_related("rental", "equipment").filter(uid=item_uid).first()
+    if item is None:
+        raise NotFoundError("Rental item not found.", code=10501)
     with transaction.atomic(), acting_as(actor):
-        _lock_equipment(
-            uids=[
-                item.original_equipment.uid,
-                replacement.uid,
-                Equipment.objects.get(pk=current.equipment_id).uid,
-            ]
-        )
+        uids = [equipment_uid] if equipment_uid else []
+        locked = _lock_equipment(pks=[] if equipment_uid else [item.equipment_id], uids=uids)
+        equipment = locked[0]
         rental = _get_rental(uid=item.rental.uid, lock=True)
-        incident = BreakdownIncident.objects.select_for_update().filter(uid=breakdown_uid).first()
-        current = EquipmentAssignment.objects.select_for_update().get(pk=current.pk)
-        if incident is None or incident.source_work_entry.planned_work_day.rental_item_id != item.pk:
-            raise ValidationError("The incident must belong to the selected rental item.")
-        if rental.status != "ACTIVE" or current.effective_until is not None:
-            raise ValidationError("Replacement requires an active rental and current assignment.")
-        if incident.equipment_id != current.equipment_id or replacement.pk in (
-            item.original_equipment_id,
-            incident.equipment_id,
-        ):
-            raise ValidationError("Select a substitute different from the original and failed performer.")
-        if effective_at <= current.effective_from or effective_at <= incident.occurred_at:
-            raise ValidationError("Handover must follow the assignment start and breakdown.")
-        if (
-            WorkEntry.objects.filter(
-                assignment=current, voided_at__isnull=True, work_date__gte=timezone.localdate(effective_at)
+        _require_active(rental)
+        if not equipment.active:
+            raise ValidationError(f"Equipment {equipment.code} is inactive.", code=10503)
+        if type(from_date) is not date or from_date < rental.start_date:
+            raise ValidationError("The return date cannot precede the rental start.")
+        return save_hire_period(
+            HirePeriod(
+                rental_item=item,
+                equipment=equipment,
+                start_date=from_date,
+                end_date=None,
+                notes=notes.strip(),
             )
-            .exclude(pk=incident.source_work_entry_id)
-            .exists()
-        ):
-            raise ValidationError(
-                "Recorded date-only work overlaps this handover. Correct its attribution first."
-            )
-        _validate_item_allocation(equipment=replacement, item=item, start=effective_at)
-        current.effective_until = effective_at
-        current.end_notes = reason.strip()
-        current.save()
-        return EquipmentAssignment.objects.create(
-            rental_item=item,
-            equipment=replacement,
-            breakdown=incident,
-            replaces_assignment=current,
-            effective_from=effective_at,
-            reason=reason.strip(),
         )
 
 
-def end_rental_replacement(
+def add_rental_item(
     *,
     actor: AbstractBaseUser,
-    assignment_uid: UUID,
-    effective_at: datetime,
-    return_to_original: bool,
-    end_notes: str = "",
-) -> EquipmentAssignment:
-    """Return the performer role explicitly; physical possession stays independent."""
-    require_permission(actor=actor, permission=REPLACE_RENTAL_EQUIPMENT)
-    if not end_notes.strip() or timezone.is_naive(effective_at) or effective_at > timezone.now():
-        raise ValidationError("Supply a reason and timezone-aware, nonfuture end time.")
-    previous = (
-        EquipmentAssignment.objects.select_related(
-            "equipment", "rental_item__original_equipment", "rental_item__rental"
-        )
-        .filter(uid=assignment_uid)
-        .first()
-    )
-    if previous is None:
-        raise NotFoundError("Assignment not found.", code=10502)
-    WorkEntry = apps.get_model("workdays", "WorkEntry")
-    with transaction.atomic(), acting_as(actor):
-        original = previous.rental_item.original_equipment
-        _lock_equipment(uids=[original.uid, previous.equipment.uid])
-        rental = _get_rental(uid=previous.rental_item.rental.uid, lock=True)
-        assignment = EquipmentAssignment.objects.select_for_update().get(pk=previous.pk)
-        if assignment.replaces_assignment_id is None or assignment.effective_until is not None:
-            raise ValidationError("Select a current replacement assignment.")
-        if effective_at <= assignment.effective_from:
-            raise ValidationError("Assignment end must follow its start.")
-        if rental.status == "ACTIVE" and not return_to_original:
-            raise ValidationError(
-                "An active rental requires an explicit successor; choose return to original."
-            )
-        if WorkEntry.objects.filter(
-            assignment=assignment, voided_at__isnull=True, work_date__gte=timezone.localdate(effective_at)
-        ).exists():
-            raise ValidationError("Recorded work overlaps the handover date. Review its attribution first.")
-        if return_to_original:
-            _validate_item_allocation(equipment=original, item=assignment.rental_item, start=effective_at)
-        assignment.effective_until = effective_at
-        assignment.end_notes = end_notes.strip()
-        assignment.save()
-        if return_to_original:
-            EquipmentAssignment.objects.create(
-                rental_item=assignment.rental_item,
-                equipment=original,
-                replaces_assignment=assignment,
-                effective_from=effective_at,
-                reason=end_notes.strip(),
-            )
-        return assignment
-
-
-def extend_rental(*, actor: AbstractBaseUser, uid: UUID, planned_end_date: date, reason: str) -> Rental:
-    """Extend a fixed agreement without changing its prices or recorded work."""
+    rental_uid: UUID,
+    equipment_uid: UUID,
+    start_date: date,
+    agreed_daily_rate: Decimal | None = None,
+) -> RentalItem:
+    """Put another machine on an active rental from ``start_date``; it gets its own line and price."""
     require_permission(actor=actor, permission=MANAGE_RENTALS)
-    if not reason.strip():
-        raise ValidationError("Explain the rental extension.")
-    previous = _get_rental(uid=uid)
+    existing = _get_rental(uid=rental_uid)
     with transaction.atomic(), acting_as(actor):
-        equipment_uids = list(previous.items.values_list("original_equipment__uid", flat=True))
-        _lock_equipment(uids=equipment_uids)
-        rental = _get_rental(uid=uid, lock=True)
-        if rental.status != "ACTIVE" or rental.period_type != "FIXED":
-            raise ValidationError("Only active fixed rentals can be extended.")
-        if planned_end_date <= rental.planned_end_date:
-            raise ValidationError("The extended end must follow the current planned end.")
-        rental.planned_end_date = planned_end_date
-        rental.notes = (rental.notes + "\nExtension: " + reason.strip()).strip()
-        rental.save()
-        return rental
+        _lock_rental_equipment(existing)
+        equipment = _lock_equipment(uids=[equipment_uid])[0]
+        rental = _get_rental(uid=rental_uid, lock=True)
+        _require_active(rental)
+        if not equipment.active:
+            raise ValidationError(f"Equipment {equipment.code} is inactive.", code=10503)
+        if type(start_date) is not date or start_date < rental.start_date:
+            raise ValidationError("The start date cannot precede the rental start.")
+        if rental.items.filter(equipment=equipment).exists():
+            raise ValidationError(f"Equipment {equipment.code} is already on this rental.")
+        if HirePeriod.objects.filter(rental_item__rental=rental, equipment=equipment).exists():
+            raise ValidationError(
+                f"Equipment {equipment.code} already works on this rental as a replacement."
+            )
+
+        amount = equipment.daily_rate if agreed_daily_rate is None else agreed_daily_rate
+        currency = _get_currency(
+            code=rental.items.values_list("currency_id", flat=True).first() or equipment.currency
+        )
+        if amount is not None:
+            amount = validate_rate_amount(
+                amount, decimal_places=currency.decimal_places, label="Agreed daily rate"
+            )
+        item = RentalItem.objects.create(
+            rental=rental, equipment=equipment, agreed_daily_rate=amount, currency=currency
+        )
+        save_hire_period(
+            HirePeriod(rental_item=item, equipment=equipment, start_date=start_date, end_date=None)
+        )
+    return item
+
+
+def _current_period(item: RentalItem, on: date) -> HirePeriod | None:
+    """The hire working the item on ``on``: on a handover day the later start wins."""
+    periods = list(
+        HirePeriod.objects.select_for_update()
+        .filter(rental_item=item, start_date__lte=on)
+        .filter(Q(end_date__isnull=True) | Q(end_date__gte=on))
+        .order_by("start_date", "uid")
+    )
+    return periods[-1] if periods else None
+
+
+def hand_over_item(
+    *,
+    actor: AbstractBaseUser,
+    item_uid: UUID,
+    equipment_uid: UUID,
+    from_date: date,
+    notes: str = "",
+) -> HirePeriod:
+    """Let another machine (a replacement, or one that worked the item before) continue the item.
+
+    The current machine's hire ends on ``from_date`` (the handover day both cover) and the
+    new hire runs from that day until the rental ends, at the item's agreed price.
+    """
+    require_permission(actor=actor, permission=MANAGE_RENTALS)
+    item = RentalItem.objects.select_related("rental").filter(uid=item_uid).first()
+    if item is None:
+        raise NotFoundError("Rental item not found.", code=10501)
+    with transaction.atomic(), acting_as(actor):
+        _lock_rental_equipment(item.rental)
+        equipment = _lock_equipment(uids=[equipment_uid])[0]
+        rental = _get_rental(uid=item.rental.uid, lock=True)
+        _require_active(rental)
+        if not equipment.active:
+            raise ValidationError(f"Equipment {equipment.code} is inactive.", code=10503)
+        if type(from_date) is not date or from_date < rental.start_date:
+            raise ValidationError("The handover date cannot precede the rental start.")
+        if rental.items.exclude(pk=item.pk).filter(equipment=equipment).exists():
+            raise ValidationError(f"Equipment {equipment.code} has its own line on this rental.")
+
+        current = _current_period(item, from_date)
+        if current is not None:
+            if current.equipment_id == equipment.pk:
+                raise ValidationError(f"Equipment {equipment.code} is already working this line.")
+            if current.start_date > from_date:
+                raise ValidationError("The handover date cannot precede the current machine's start.")
+            end_hire_period(period=current, last_day=from_date)
+
+        # A machine coming back to this line resumes after its own earlier hire.
+        later = HirePeriod.objects.filter(rental_item=item, equipment=equipment, start_date__gte=from_date)
+        if later.exists():
+            raise ValidationError(f"Equipment {equipment.code} is already scheduled on this line.")
+        own = (
+            HirePeriod.objects.select_for_update()
+            .filter(rental_item=item, equipment=equipment)
+            .filter(Q(end_date__isnull=True) | Q(end_date__gte=from_date))
+            .first()
+        )
+        if own is not None:
+            # Its earlier hire still covers the day; end it before the new one starts.
+            if own.start_date >= from_date:
+                raise ValidationError(f"Equipment {equipment.code} is already working this line.")
+            end_hire_period(period=own, last_day=from_date - timedelta(days=1))
+        return save_hire_period(
+            HirePeriod(
+                rental_item=item,
+                equipment=equipment,
+                start_date=from_date,
+                end_date=None,
+                notes=notes.strip(),
+            )
+        )
+
+
+def remove_item_equipment(*, actor: AbstractBaseUser, item_uid: UUID, equipment_uid: UUID) -> RentalItem:
+    """Take a substitute off a line entirely; the machine it replaced continues the hire."""
+    require_permission(actor=actor, permission=MANAGE_RENTALS)
+    item = RentalItem.objects.select_related("rental", "equipment").filter(uid=item_uid).first()
+    if item is None:
+        raise NotFoundError("Rental item not found.", code=10501)
+    with transaction.atomic(), acting_as(actor):
+        _lock_rental_equipment(item.rental)
+        _get_rental(uid=item.rental.uid, lock=True)
+        if item.equipment.uid == equipment_uid:
+            raise ValidationError("The line's own machine cannot be removed.")
+        periods = list(
+            HirePeriod.objects.select_for_update()
+            .filter(rental_item=item, equipment__uid=equipment_uid)
+            .order_by("start_date")
+        )
+        if not periods:
+            raise NotFoundError("Hire period not found.", code=10502)
+        latest_end = periods[-1].end_date
+        open_ended = any(period.end_date is None for period in periods)
+        for period in periods:
+            period.delete()
+        # Give the removed machine's remaining days back to the previous machine.
+        previous = (
+            HirePeriod.objects.select_for_update()
+            .filter(rental_item=item, start_date__lte=periods[0].start_date)
+            .order_by("-start_date", "-uid")
+            .first()
+        )
+        if previous is not None and previous.end_date is not None:
+            previous.end_date = None if open_ended else max(previous.end_date, latest_end)
+            save_hire_period(previous)
+    return item

@@ -9,7 +9,7 @@ from django.contrib.auth.models import AbstractBaseUser
 from django.db import transaction
 from django.utils import timezone
 
-from apps.breakdowns.models import BreakdownIncident
+from apps.breakdowns.models import Breakdown
 from apps.business_settings.models import Currency
 from apps.core.business import require_permission
 from apps.core.context import acting_as
@@ -102,7 +102,7 @@ def save_maintenance_task(
                 raise ValidationError("Select an active internal or system staff account.")
         incident = None
         if breakdown_uid:
-            incident = BreakdownIncident.objects.filter(uid=breakdown_uid, equipment=equipment).first()
+            incident = Breakdown.objects.filter(uid=breakdown_uid, equipment=equipment).first()
             if incident is None:
                 raise ValidationError("The linked breakdown must affect this machine.")
 

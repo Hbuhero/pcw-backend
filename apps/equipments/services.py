@@ -203,12 +203,11 @@ def _manual_block(uid: str | UUID, *, lock: bool = False) -> EquipmentUnavailabi
     row = rows.filter(uid=uid).first()
     if row is None:
         raise NotFoundError("Equipment unavailability record not found", code=10101)
-    incidents = getattr(row, "breakdown_incidents", None)
-    if incidents is not None and incidents.exists():
-        raise ValidationError("Breakdown-owned downtime must be changed through the incident.")
-    repairs = getattr(row, "repair_updates", None)
-    if hasattr(row, "maintenance_task") or (repairs is not None and repairs.exists()):
-        raise ValidationError("Task or repair downtime must be changed through its owning operation.")
+    # Reverse one-to-one accessors exist only while the owning app is installed.
+    if hasattr(row, "breakdown"):
+        raise ValidationError("Breakdown-owned downtime must be changed through the breakdown.")
+    if hasattr(row, "maintenance_task"):
+        raise ValidationError("Task downtime must be changed through its owning operation.")
     return row
 
 

@@ -10,7 +10,7 @@ class RentalPeriodChoices(BaseEnum):
 
 class RentalStatusChoices(BaseEnum):
     ACTIVE = "ACTIVE"
-    COMPLETED = "COMPLETED"
+    ENDED = "ENDED"
     CANCELLED = "CANCELLED"
 
 

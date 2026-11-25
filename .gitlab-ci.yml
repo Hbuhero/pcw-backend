@@ -31,9 +31,9 @@ default:
     paths: [.cache/pip]
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends build-essential libpq-dev make > /dev/null
-    - python -m venv venv
-    - venv/bin/pip install --quiet --upgrade pip
-    - venv/bin/pip install --quiet --require-hashes -r requirements/development.txt
+    - python -m venv .venv
+    - .venv/bin/pip install --quiet --upgrade pip
+    - .venv/bin/pip install --quiet --require-hashes -r requirements/development.txt
 
 # ── 1. Lint: style, imports, architecture, types ────────────────────────────
 lint:
@@ -51,7 +51,7 @@ test:
     - name: redis:7-alpine
       alias: redis
   script:
-    - venv/bin/python -m pytest --cov-report=xml --cov-report=term --junitxml=report.xml
+    - .venv/bin/python -m pytest --cov-report=xml --cov-report=term --junitxml=report.xml
   coverage: '/TOTAL.*\s+(\d+%)$/'
   artifacts:
     when: always

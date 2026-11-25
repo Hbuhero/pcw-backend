@@ -19,6 +19,7 @@ class CustomerType(DjangoObjectType):
             "email",
             "address",
             "identification_reference",
+            "tin",
             "active",
             "deleted",
             "created_at",

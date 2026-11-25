@@ -6,15 +6,17 @@ MANAGE = "can_write_breakdowns"
 GROUPS = [
     Group(
         name="Breakdowns",
-        description="Equipment failures, repair evidence and readiness decisions.",
+        description="Equipment breakdowns, their downtime and repair records.",
         permissions=[
             Perm(
-                VIEW, "View breakdowns", "Read incidents, repair history and linked work context. Read-only."
+                VIEW,
+                "View breakdowns",
+                "Read breakdowns, repair records and the work days they interrupted. Read-only.",
             ),
             Perm(
                 MANAGE,
                 "Manage breakdowns",
-                "Record failures and repair updates, correct incidents and decide equipment readiness.",
+                "Report, resolve and correct breakdowns.",
             ),
         ],
     ),

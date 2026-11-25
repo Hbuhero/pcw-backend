@@ -3,7 +3,7 @@
 from django.contrib import admin
 
 from apps.rbac.selectors import user_has_permission
-from apps.rentals.models import EquipmentAssignment, Rental, RentalItem
+from apps.rentals.models import HirePeriod, Rental, RentalItem
 from apps.rentals.permissions import VIEW_RENTALS
 
 
@@ -23,7 +23,15 @@ class RentalReadOnlyAdmin(admin.ModelAdmin):
 
 @admin.register(Rental)
 class RentalAdmin(RentalReadOnlyAdmin):
-    list_display = ("reference", "customer", "site_name", "status", "start_date", "planned_end_date")
+    list_display = (
+        "reference",
+        "customer",
+        "site_name",
+        "status",
+        "start_date",
+        "planned_end_date",
+        "ended_on",
+    )
     list_filter = ("status", "period_type", "operator_payment_mode")
     search_fields = ("reference", "customer__name", "site_name")
     list_select_related = ("customer",)
@@ -31,20 +39,13 @@ class RentalAdmin(RentalReadOnlyAdmin):
 
 @admin.register(RentalItem)
 class RentalItemAdmin(RentalReadOnlyAdmin):
-    list_display = ("uid", "rental", "original_equipment", "agreed_daily_rate", "currency")
-    search_fields = ("rental__reference", "original_equipment__code")
-    list_select_related = ("rental", "original_equipment", "currency")
+    list_display = ("uid", "rental", "equipment", "agreed_daily_rate", "currency")
+    search_fields = ("rental__reference", "equipment__code")
+    list_select_related = ("rental", "equipment", "currency")
 
 
-@admin.register(EquipmentAssignment)
-class EquipmentAssignmentAdmin(RentalReadOnlyAdmin):
-    list_display = (
-        "uid",
-        "rental_item",
-        "equipment",
-        "effective_from",
-        "effective_until",
-        "equipment_released_at",
-    )
+@admin.register(HirePeriod)
+class HirePeriodAdmin(RentalReadOnlyAdmin):
+    list_display = ("uid", "rental_item", "equipment", "start_date", "end_date")
     search_fields = ("rental_item__rental__reference", "equipment__code")
     list_select_related = ("rental_item", "equipment")

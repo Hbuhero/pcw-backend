@@ -11,9 +11,11 @@ ENVIRONMENT = "testing"
 
 ALLOWED_HOSTS = ["*"]
 
-# In-memory SQLite by default, so `make test` needs nothing running. CI sets
-# TEST_DATABASE_URL to its PostgreSQL service to test against the real engine.
-DATABASES = {"default": env.db("TEST_DATABASE_URL", default="sqlite://:memory:")}
+# PostgreSQL only: hire periods rely on an exclusion constraint SQLite cannot run.
+# `make up` starts a server matching this default; CI sets TEST_DATABASE_URL.
+DATABASES = {
+    "default": env.db("TEST_DATABASE_URL", default="postgres://postgres:postgres@127.0.0.1:5432/pcw_test")
+}
 
 # Fast, throwaway password hashing for the test database.
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]

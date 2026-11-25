@@ -1,5 +1,9 @@
 """The unified root query, composed from every app's Query."""
 type Query {
+  """
+  A rental's work sheet between two dates (at most three years). permissions=['can_view_workdays']
+  """
+  getWorksheet(rentalUid: UUID!, dateFrom: Date!, dateTo: Date!): WorksheetResponse
   getDashboardSummary(workDate: Date!): DashboardSummaryResponse
   getDashboardActiveRentalPageable(searchDto: SearchDataDto!): RentalPageResponse
   getDashboardRecentWorkPageable(workDate: Date!, searchDto: SearchDataDto!): WorkEntryPageResponse
@@ -9,33 +13,35 @@ type Query {
   getMaintenanceSummary(filters: MaintenanceFilterInput): MaintenanceSummaryResponse
   getMaintenanceHistoryPageable(uid: UUID!, searchDto: SearchDataDto!): AuditLogPageResponse
   getMaintenanceAssigneePageable(searchDto: SearchDataDto!, search: String): MaintenanceAssigneeTypePageResponse
-  getBreakdownAssignmentPageable(uid: UUID!, searchDto: SearchDataDto!): EquipmentAssignmentPageResponse
-  getBreakdownSummary(filters: BreakdownFilterInput): BreakdownSummaryResponse
   getBreakdown(uid: UUID!): BreakdownResponse
-  getBreakdownPageable(searchDto: SearchDataDto!, filters: BreakdownFilterInput): BreakdownIncidentPageResponse
-  getEligibleBreakdownPageable(itemUid: UUID!, workDate: Date!, searchDto: SearchDataDto!): BreakdownIncidentPageResponse
-  getRepairUpdatePageable(breakdownUid: UUID!, searchDto: SearchDataDto!): RepairUpdatePageResponse
-  getRepairUpdate(uid: UUID!): RepairUpdateResponse
-  getWorkContinuationContext(breakdownUid: UUID!): BreakdownResponse
+  getBreakdownPageable(searchDto: SearchDataDto!, filters: BreakdownFilterInput): BreakdownPageResponse
+  getBreakdownSummary(filters: BreakdownFilterInput): BreakdownSummaryResponse
   getWorkEntry(uid: UUID!): WorkEntryResponse
   getWorkEntryPageable(searchDto: SearchDataDto!, filters: WorkFilterInput): WorkEntryPageResponse
   getWorkEntryExportPageable(searchDto: SearchDataDto!, filters: WorkFilterInput): WorkEntryPageResponse
-  getPlannedWorkDay(uid: UUID!): PlannedWorkDayResponse
-  getPlannedWorkDayPageable(searchDto: SearchDataDto!, rentalUid: UUID): PlannedWorkDayPageResponse
-  getMissingWorkLogPageable(workDate: Date!, searchDto: SearchDataDto!, filters: WorkFilterInput): MissingWorkLogTypePageResponse
+  getWorkDay(uid: UUID!): WorkDayResponse
+  getWorkDayPageable(searchDto: SearchDataDto!, filters: WorkFilterInput): WorkDayPageResponse
+  getInterruptedWorkDayPageable(itemUid: UUID!, searchDto: SearchDataDto!): WorkDayPageResponse
+  getMissingWorkLogPageable(workDate: Date!, searchDto: SearchDataDto!, filters: WorkFilterInput, includeLogged: Boolean = false): MissingWorkLogTypePageResponse
   getDailyWorkSummary(workDate: Date!, rentalUid: UUID, filters: WorkFilterInput): DailyWorkSummaryResponse
+  getWorkTotals(rentalUid: UUID, itemUid: UUID, dateFrom: Date, dateTo: Date): WorkTotalsResponse
   getRental(uid: UUID!): RentalResponse
   getRentalPageable(filters: RentalFilterInput, searchDto: SearchDataDto!): RentalPageResponse
   getRentalItem(uid: UUID!): RentalItemResponse
   getRentalItemPageable(rentalUid: UUID!, searchDto: SearchDataDto!): RentalItemPageResponse
-  getEquipmentAssignment(uid: UUID!): EquipmentAssignmentResponse
-  getEquipmentAssignmentPageable(itemUid: UUID!, searchDto: SearchDataDto!, workDate: Date): EquipmentAssignmentPageResponse
+  getHirePeriod(uid: UUID!): HirePeriodResponse
+  getHirePeriodPageable(
+    searchDto: SearchDataDto!
+    itemUid: UUID
+    rentalUid: UUID
+    equipmentUid: UUID
+
+    """Only periods covering this date."""
+    workDate: Date
+  ): HirePeriodPageResponse
   getRentalSummary(filters: RentalFilterInput): RentalSummaryResponse
-  getRentalCompletionReview(uid: UUID!, completedOn: Date!): RentalCompletionReviewResponse
   getCurrency(uid: UUID!): CurrencyResponse
   getCurrencyPageable(searchDto: SearchDataDto!, filters: CurrencyFilterInput): CurrencyPageResponse
-  getWorkCategory(uid: UUID!): WorkCategoryResponse
-  getWorkCategoryPageable(searchDto: SearchDataDto!, filters: WorkCategoryFilterInput): WorkCategoryPageResponse
   getOperator(uid: UUID!): OperatorResponse
   getOperatorPageable(searchDto: SearchDataDto!, filters: OperatorFilterInput): OperatorPageResponse
   getEquipment(uid: UUID!): EquipmentResponse
@@ -271,6 +277,152 @@ type Query {
   getRegistrationStatus: RegistrationStatusResponse
 }
 
+type WorksheetResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: WorksheetType
+  dataList: [WorksheetType]
+}
+
+type WorksheetType {
+  rentalUid: UUID!
+  reference: String!
+  title: String!
+  status: String!
+  customerUid: UUID!
+  customerName: String!
+  customerTin: String!
+  siteName: String!
+  startDate: Date!
+  plannedEndDate: Date
+  endedOn: Date
+  revision: Int!
+  vatPercent: Int!
+  currency: String!
+  dateFrom: Date!
+  dateTo: Date!
+  lines: [WorksheetLineType!]!
+  marks: [WorksheetMarkType!]!
+  extraHours: [WorksheetExtraHoursType!]!
+  remarks: [WorksheetRemarkType!]!
+
+  """Every move up to the range end."""
+  siteMoves: [WorksheetSiteMoveType!]!
+  offHires: [WorksheetOffHireType!]!
+  trips: [WorksheetTripType!]!
+  sites: [String!]!
+}
+
+"""
+Leverages the internal Python implementation of UUID (uuid.UUID) to provide native UUID objects
+in fields, resolvers and input.
+"""
+scalar UUID
+
+"""
+The `Date` scalar type represents a Date
+value as specified by
+[iso8601](https://en.wikipedia.org/wiki/ISO_8601).
+"""
+scalar Date
+
+type WorksheetLineType {
+  itemUid: UUID!
+  equipmentUid: UUID!
+  code: String!
+  name: String!
+  dailyRate: Decimal
+  currency: String!
+
+  """Custom price per extra hour; null means daily rate ÷ 8."""
+  extraHourRate: Decimal
+  units: [WorksheetUnitType!]!
+}
+
+"""The `Decimal` scalar type represents a python Decimal."""
+scalar Decimal
+
+type WorksheetUnitType {
+  equipmentUid: UUID!
+  code: String!
+  name: String!
+
+  """First day this machine worked the line."""
+  startDate: Date!
+
+  """Last hired day; null runs until the rental ends."""
+  endDate: Date
+
+  """The line's own machine (not a replacement)."""
+  own: Boolean!
+
+  """The machine working the line today."""
+  active: Boolean!
+  returnedOn: Date
+}
+
+type WorksheetMarkType {
+  itemUid: UUID!
+  equipmentUid: UUID!
+  workDate: Date!
+  mark: DayMarkChoices!
+  hours: Decimal
+}
+
+"""What a machine did on a day. Only FULL, HALF and HOURLY are billed."""
+enum DayMarkChoices {
+  FULL
+  HALF
+  BREAKDOWN
+  HOURLY
+}
+
+type WorksheetExtraHoursType {
+  itemUid: UUID!
+  workDate: Date!
+  hours: Decimal!
+  dayPrice: Decimal
+}
+
+type WorksheetRemarkType {
+  """Null for the lowbed (transport) column."""
+  itemUid: UUID
+  workDate: Date!
+  text: String!
+}
+
+type WorksheetSiteMoveType {
+  itemUid: UUID!
+  equipmentUid: UUID!
+  movedOn: Date!
+  siteName: String!
+}
+
+type WorksheetOffHireType {
+  uid: UUID!
+  itemUid: UUID!
+
+  """First off-hire day."""
+  startDate: Date!
+
+  """Last off-hire day; null while the machine is still away."""
+  endDate: Date
+}
+
+type WorksheetTripType {
+  uid: UUID!
+  tripDate: Date!
+  equipmentUid: UUID!
+  equipmentCode: String!
+  equipmentName: String!
+  tripCount: Int!
+  pricePerTrip: Decimal!
+  total: Decimal!
+  origin: String!
+  destination: String!
+}
+
 type DashboardSummaryResponse {
   status: Boolean
   code: Int
@@ -289,13 +441,6 @@ type DashboardSummaryType {
   openBreakdowns: Int
   overdueMaintenance: Int
 }
-
-"""
-The `Date` scalar type represents a Date
-value as specified by
-[iso8601](https://en.wikipedia.org/wiki/ISO_8601).
-"""
-scalar Date
 
 type RentalPageResponse {
   status: Boolean
@@ -318,10 +463,12 @@ type RentalType {
   status: RentalStatusChoices
   operatorPaymentMode: OperatorPaymentModeChoices
   notes: String!
-  completedOn: Date
-  completedAt: DateTime
+  endedOn: Date
   cancelledAt: DateTime
   cancellationReason: String!
+
+  """Customer · site: how people refer to the rental."""
+  title: String
   missingEquipmentLogs: Int
   workLogState: String
   customerUid: UUID
@@ -330,12 +477,6 @@ type RentalType {
   createdByName: String
   updatedByName: String
 }
-
-"""
-Leverages the internal Python implementation of UUID (uuid.UUID) to provide native UUID objects
-in fields, resolvers and input.
-"""
-scalar UUID
 
 """
 The `DateTime` scalar type represents a DateTime
@@ -353,7 +494,7 @@ enum RentalPeriodChoices {
 """An enumeration."""
 enum RentalStatusChoices {
   ACTIVE
-  COMPLETED
+  ENDED
   CANCELLED
 }
 
@@ -369,15 +510,41 @@ type RentalItemType {
   updatedAt: DateTime
   agreedDailyRate: Decimal
   rentalUid: UUID
-  originalEquipmentUid: UUID
+  equipmentUid: UUID
   equipmentCode: String
   equipmentName: String
   currencyCode: String
   missingPrice: Boolean
+  hirePeriods: [HirePeriodType!]
 }
 
-"""The `Decimal` scalar type represents a python Decimal."""
-scalar Decimal
+type HirePeriodType {
+  uid: UUID!
+  createdAt: DateTime!
+  updatedAt: DateTime
+  startDate: Date!
+  endDate: Date
+  notes: String!
+  rentalUid: UUID
+  rentalReference: String
+  rentalTitle: String
+  itemUid: UUID
+  equipmentUid: UUID
+  equipmentCode: String
+  equipmentName: String
+
+  """A different machine continuing the item's work."""
+  substitute: Boolean
+
+  """The rental item's own machine."""
+  itemEquipmentUid: UUID
+  itemEquipmentCode: String
+  itemEquipmentName: String
+
+  """The breakdown this hire replaced a machine for."""
+  breakdownUid: UUID
+  breakdownTitle: String
+}
 
 type PageObject {
   number: Int
@@ -454,45 +621,52 @@ type WorkEntryType {
   uid: UUID!
   createdAt: DateTime!
   updatedAt: DateTime
+  kind: WorkdaysWorkEntryKindChoices!
   workDate: Date!
-  mode: WorkdaysWorkEntryModeChoices!
-  actualBaseMinutes: Int!
-  actualExtensionMinutes: Int!
+  dayMinutes: Int!
+  nightMinutes: Int!
+  extensionMinutes: Int!
   notes: String!
+  correctionReason: String!
   voidedAt: DateTime
   voidReason: String!
-  correctionReason: String!
-  plannedWorkDayUid: UUID
-  plannedDate: Date
+  workDayUid: UUID
+
+  """The day these hours count toward; later than workDate for a resume."""
+  dayDate: Date
   rentalUid: UUID
   rentalReference: String
+  rentalTitle: String
   customerName: String
   itemUid: UUID
-  originalEquipmentUid: UUID
-  originalEquipmentCode: String
-  actualEquipmentUid: UUID
-  actualEquipmentCode: String
-  assignmentUid: UUID
+  itemEquipmentCode: String
+  itemEquipmentName: String
+  itemEquipmentUid: UUID
+  expectedDayMinutes: Int
+  expectedNightMinutes: Int
+  expectedExtensionMinutes: Int
+
+  """The breakdown that interrupted this entry's day, if any."""
+  breakdownUid: UUID
+
+  """The day's expected normal hours are all logged."""
+  dayComplete: Boolean
+  equipmentUid: UUID
+  equipmentCode: String
+  equipmentName: String
+  substitute: Boolean
   operatorUid: UUID
   operatorName: String
-  categoryUid: UUID
-  categoryName: String
-  expectedExtensionMinutes: Int
-  expectedComplete: Boolean
-  incidentUid: UUID
-  rootUid: UUID
+  totalMinutes: Int
   correctionActor: String
 }
 
 """An enumeration."""
-enum WorkdaysWorkEntryModeChoices {
-  """NORMAL"""
+enum WorkdaysWorkEntryKindChoices {
+  """Normal"""
   NORMAL
 
-  """BREAKDOWN"""
-  BREAKDOWN
-
-  """RESUME"""
+  """Resume"""
   RESUME
 }
 
@@ -635,7 +809,7 @@ type AuditLogType {
   actorUid: UUID
 }
 
-"What happened to the audited record.\n\n    ``SoftDeleted`` / ``Restored`` / ``Deactivated`` / ``Activated`` are\n    classified out of the field diff (the ``deleted`` / ``active`` flags on\n    :class:`~apps.core.models.BaseModel`) so the trail reads as intent, not as\n    an opaque boolean flip. ``Deleted`` is a *hard* delete (rare by design).\n    "
+"What happened to the audited record.\n\n``SoftDeleted`` / ``Restored`` / ``Deactivated`` / ``Activated`` are\nclassified out of the field diff (the ``deleted`` / ``active`` flags on\n:class:`~apps.core.models.BaseModel`) so the trail reads as intent, not as\nan opaque boolean flip. ``Deleted`` is a *hard* delete (rare by design).\n"
 enum AuditActionChoices {
   Created
   Updated
@@ -666,32 +840,59 @@ type MaintenanceAssigneeType {
   name: String
 }
 
-type EquipmentAssignmentPageResponse {
+type BreakdownResponse {
   status: Boolean
   code: Int
   message: String
-  content: [EquipmentAssignmentType]
-  page: PageObject
+  data: BreakdownType
+  dataList: [BreakdownType]
 }
 
-type EquipmentAssignmentType {
+type BreakdownType {
   uid: UUID!
   createdAt: DateTime!
   updatedAt: DateTime
-  effectiveFrom: DateTime!
-  effectiveUntil: DateTime
-  equipmentReleasedAt: DateTime
-  reason: String!
-  endNotes: String!
+  reference: String!
+
+  """A short name people recognise, e.g. 'EX-01 hydraulic leak'."""
+  title: String!
+  occurredAt: DateTime!
+  resolvedAt: DateTime
+  description: String!
+  repairNotes: String!
+  repairCost: Decimal
+  equipmentUid: UUID
+  equipmentCode: String
+  equipmentName: String
+  workDayUid: UUID
+  workDate: Date
+  rentalUid: UUID
+  rentalReference: String
+  rentalTitle: String
+  itemUid: UUID
+  currencyCode: String
+  open: Boolean
+  replacementEquipmentUid: UUID
+  replacementEquipmentCode: String
+  replacementEquipmentName: String
+  replacementFrom: Date
+}
+
+type BreakdownPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [BreakdownType]
+  page: PageObject
+}
+
+input BreakdownFilterInput {
   rentalUid: UUID
   itemUid: UUID
   equipmentUid: UUID
-  equipmentCode: String
-  replacesAssignmentUid: UUID
-  breakdownUid: UUID
-  originalEquipmentUid: UUID
-  originalEquipmentCode: String
-  equipmentName: String
+  open: Boolean
+  occurredDate: Date
+  search: String
 }
 
 type BreakdownSummaryResponse {
@@ -704,110 +905,10 @@ type BreakdownSummaryResponse {
 
 type BreakdownSummaryType {
   open: Int
-  awaiting: Int
-  replacements: Int
-  interrupted: Int
-}
+  resolved: Int
 
-input BreakdownFilterInput {
-  rentalUid: UUID
-  itemUid: UUID
-  equipmentUid: UUID
-  repairStatus: String
-  search: String
-  needsReadiness: Boolean
-  occurredDate: Date
-  replacement: String
-}
-
-type BreakdownResponse {
-  status: Boolean
-  code: Int
-  message: String
-  data: BreakdownType
-  dataList: [BreakdownType]
-}
-
-type BreakdownType {
-  uid: UUID!
-  reference: String!
-  occurredAt: DateTime!
-  description: String!
-  repairStatus: BreakdownsBreakdownIncidentRepairStatusChoices!
-  repairCompletedAt: DateTime
-  readyForWorkAt: DateTime
-  correctionReason: String!
-  actualMinutes: Int
-  equipmentUid: UUID
-  equipmentCode: String
-  equipmentName: String
-  rentalUid: UUID
-  itemUid: UUID
-  rootUid: UUID
-  plannedWorkDayUid: UUID
-  expectedCategoryUid: UUID
-  expectedCategoryName: String
-  expectedExtensionMinutes: Int
-  expectedComplete: Boolean
-}
-
-"""An enumeration."""
-enum BreakdownsBreakdownIncidentRepairStatusChoices {
-  """OPEN"""
-  OPEN
-
-  """UNDER_REPAIR"""
-  UNDER_REPAIR
-
-  """REPAIRED"""
-  REPAIRED
-}
-
-type BreakdownIncidentPageResponse {
-  status: Boolean
-  code: Int
-  message: String
-  content: [BreakdownType]
-  page: PageObject
-}
-
-type RepairUpdatePageResponse {
-  status: Boolean
-  code: Int
-  message: String
-  content: [RepairUpdateType]
-  page: PageObject
-}
-
-type RepairUpdateType {
-  uid: UUID!
-  performedAt: DateTime!
-  resultingStatus: BreakdownsRepairUpdateResultingStatusChoices!
-  description: String!
-  costAmount: Decimal
-  breakdownUid: UUID
-  currencyCode: String
-  author: String
-}
-
-"""An enumeration."""
-enum BreakdownsRepairUpdateResultingStatusChoices {
-  """OPEN"""
-  OPEN
-
-  """UNDER_REPAIR"""
-  UNDER_REPAIR
-
-  """REPAIRED"""
-  REPAIRED
-}
-
-type RepairUpdateResponse {
-  status: Boolean
-  code: Int
-  message: String
-  data: RepairUpdateType
-  dataList: [RepairUpdateType]
+  """Open breakdowns that interrupted a work day."""
+  interruptingWork: Int
 }
 
 type WorkEntryResponse {
@@ -821,42 +922,63 @@ type WorkEntryResponse {
 input WorkFilterInput {
   uid: UUID
   workDate: Date
+  dateFrom: Date
+  dateTo: Date
   rentalUid: UUID
   itemUid: UUID
-  plannedWorkDayUid: UUID
+  workDayUid: UUID
   equipmentUid: UUID
   operatorUid: UUID
-  categoryUid: UUID
-  mode: String
+  kind: String
   search: String
   includeVoided: Boolean = false
 }
 
-type PlannedWorkDayResponse {
+type WorkDayResponse {
   status: Boolean
   code: Int
   message: String
-  data: PlannedWorkDayType
-  dataList: [PlannedWorkDayType]
+  data: WorkDayType
+  dataList: [WorkDayType]
 }
 
-type PlannedWorkDayType {
+type WorkDayType {
   uid: UUID!
-  plannedDate: Date!
+  createdAt: DateTime!
+  updatedAt: DateTime
+  workDate: Date!
+  expectedDayMinutes: Int!
+  expectedNightMinutes: Int!
   expectedExtensionMinutes: Int!
-  completedAt: DateTime
+  notes: String!
+  rentalUid: UUID
+  rentalReference: String
+  rentalTitle: String
   itemUid: UUID
-  categoryUid: UUID
-  categoryName: String
-  actualBaseMinutes: Int
-  actualExtensionMinutes: Int
+  equipmentCode: String
+  equipmentName: String
+  loggedDayMinutes: Int
+  loggedNightMinutes: Int
+  loggedExtensionMinutes: Int
+
+  """Expected day-shift minutes not yet logged."""
+  remainingDayMinutes: Int
+
+  """Expected night-shift minutes not yet logged."""
+  remainingNightMinutes: Int
+
+  """0.5 per shift under 5h, 1 per shift of 5h–8h."""
+  dayUnits: Decimal
+
+  """A breakdown interrupted this day; resume entries can finish it."""
+  interrupted: Boolean
 }
 
-type PlannedWorkDayPageResponse {
+type WorkDayPageResponse {
   status: Boolean
   code: Int
   message: String
-  content: [PlannedWorkDayType]
+  content: [WorkDayType]
   page: PageObject
 }
 
@@ -869,17 +991,20 @@ type MissingWorkLogTypePageResponse {
 }
 
 type MissingWorkLogType {
-  unfinishedBreakdownUid: UUID
-  uid: UUID
+  itemUid: UUID
+
+  """LOGGED, DOWN (every machine down all day) or MISSING."""
+  logState: String
   rentalUid: UUID
   rentalReference: String
+  rentalTitle: String
   customerName: String
-  itemUid: UUID
-  originalEquipmentUid: UUID
-  originalEquipmentCode: String
+  itemEquipmentCode: String
+  itemEquipmentName: String
   actualEquipmentUid: UUID
   actualEquipmentCode: String
-  assignmentUid: UUID
+  actualEquipmentName: String
+  hirePeriodUid: UUID
 }
 
 type DailyWorkSummaryResponse {
@@ -893,11 +1018,31 @@ type DailyWorkSummaryResponse {
 type DailyWorkSummaryType {
   total: Int
   missing: Int
+  down: Int
   logged: Int
-  baseMinutes: Int
+  dayMinutes: Int
+  nightMinutes: Int
   extensionMinutes: Int
   operators: Int
   workingEquipment: Int
+}
+
+type WorkTotalsResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: WorkTotalsType
+  dataList: [WorkTotalsType]
+}
+
+type WorkTotalsType {
+  days: Int
+  dayUnits: Decimal
+  extensionMinutes: Int
+
+  """Pooled extension: each 8h is a day, the remainder half or full."""
+  extensionDays: Decimal
+  totalUnits: Decimal
 }
 
 type RentalResponse {
@@ -936,12 +1081,20 @@ type RentalItemPageResponse {
   page: PageObject
 }
 
-type EquipmentAssignmentResponse {
+type HirePeriodResponse {
   status: Boolean
   code: Int
   message: String
-  data: EquipmentAssignmentType
-  dataList: [EquipmentAssignmentType]
+  data: HirePeriodType
+  dataList: [HirePeriodType]
+}
+
+type HirePeriodPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [HirePeriodType]
+  page: PageObject
 }
 
 type RentalSummaryResponse {
@@ -958,31 +1111,10 @@ type RentalSummaryType {
   missingLogs: Int
   total: Int!
   active: Int!
-  completed: Int!
+  ended: Int!
   cancelled: Int!
   rentalsWithMissingPrices: Int!
   itemsWithMissingPrices: Int!
-}
-
-type RentalCompletionReviewResponse {
-  status: Boolean
-  code: Int
-  message: String
-  data: RentalCompletionReviewType
-  dataList: [RentalCompletionReviewType]
-}
-
-type RentalCompletionReviewType {
-  rentalUid: UUID!
-  completedOn: Date!
-  canComplete: Boolean!
-  blockers: [RentalCompletionBlockerType!]!
-  missingPriceItemUids: [UUID!]!
-}
-
-type RentalCompletionBlockerType {
-  code: String!
-  message: String!
 }
 
 type CurrencyResponse {
@@ -1015,38 +1147,6 @@ type CurrencyPageResponse {
 }
 
 input CurrencyFilterInput {
-  uid: UUID
-  search: String
-  includeInactive: Boolean = false
-}
-
-type WorkCategoryResponse {
-  status: Boolean
-  code: Int
-  message: String
-  data: WorkCategoryType
-  dataList: [WorkCategoryType]
-}
-
-type WorkCategoryType {
-  uid: UUID!
-  createdAt: DateTime!
-  updatedAt: DateTime
-  active: Boolean!
-  name: String!
-  minimumBaseMinutes: Int
-  maximumBaseMinutes: Int
-}
-
-type WorkCategoryPageResponse {
-  status: Boolean
-  code: Int
-  message: String
-  content: [WorkCategoryType]
-  page: PageObject
-}
-
-input WorkCategoryFilterInput {
   uid: UUID
   search: String
   includeInactive: Boolean = false
@@ -1182,15 +1282,18 @@ type EquipmentAvailabilityType {
   evaluatedAt: DateTime
   availabilityStatus: EquipmentAvailabilityStatusChoices
   operationallyReady: Boolean
-  physicallyHeld: Boolean
-  assigned: Boolean
-  committed: Boolean
-  commitmentRentalNumber: String
+
+  """Another hire period overlaps the requested dates."""
+  hired: Boolean
+
+  """A hire period covers the first requested date."""
+  onHire: Boolean
+  hireRentalNumber: String
   availableForAssignment: Boolean
   currentUnavailabilityReason: String
   currentRentalNumber: String
   currentRentalItemUid: UUID
-  currentEquipmentAssignmentUid: UUID
+  currentHirePeriodUid: UUID
   hasRate: Boolean
   rateSelectable: Boolean
   active: Boolean
@@ -1223,6 +1326,9 @@ type CustomerType {
   email: String!
   address: String!
   identificationReference: String!
+
+  """Taxpayer identification number, e.g. 123-456-789."""
+  tin: String!
   createdByName: String
   updatedByName: String
 }
@@ -1894,7 +2000,7 @@ enum RequestKindChoices {
   Rest
 }
 
-"Severity of one endpoint transaction.\n\n    * ``INFO``    — completed normally.\n    * ``WARNING`` — an *expected* failure (business-rule violation, bad input,\n      failed sign-in). Nothing for a developer to fix.\n    * ``ERROR``   — an *unexpected* failure (unhandled exception, 5xx). These\n      are the rows the Endpoint Errors screen surfaces for the backend team.\n    "
+"Severity of one endpoint transaction.\n\n* ``INFO``    — completed normally.\n* ``WARNING`` — an *expected* failure (business-rule violation, bad input,\n  failed sign-in). Nothing for a developer to fix.\n* ``ERROR``   — an *unexpected* failure (unhandled exception, 5xx). These\n  are the rows the Endpoint Errors screen surfaces for the backend team.\n"
 enum LogLevelChoices {
   INFO
   WARNING
@@ -2684,57 +2790,134 @@ type RegistrationStatusType {
 
 """The unified root mutation, composed from every app's Mutation."""
 type Mutation {
+  """
+  Save the grid's day marks, extra hours and daily rates together. Rates also need can_manage_rentals. permissions=['can_write_workdays']
+  """
+  saveWorksheetCells(input: SaveWorksheetCellsInput!): WorksheetRevisionResponse
+
+  """Write or clear a day remark. permissions=['can_write_workdays']"""
+  setWorksheetRemark(input: SetWorksheetRemarkInput!): WorksheetRevisionResponse
+
+  """
+  Set a day's extra hours and its optional total charge. permissions=['can_write_workdays']
+  """
+  setWorksheetExtraHoursDay(input: SetWorksheetExtraHoursDayInput!): WorksheetRevisionResponse
+
+  """
+  Set a line's price per extra hour. permissions=['can_write_workdays', 'can_manage_rentals']
+  """
+  setWorksheetExtraHourRate(input: SetWorksheetExtraHourRateInput!): WorksheetRevisionResponse
+
+  """
+  Hire another machine on the rental with its own line. permissions=['can_write_workdays', 'can_manage_rentals']
+  """
+  addWorksheetMachine(input: AddWorksheetMachineInput!): WorksheetRevisionResponse
+
+  """
+  A replacement machine continues a line from a date. permissions=['can_write_workdays', 'can_manage_rentals']
+  """
+  replaceWorksheetMachine(input: ReplaceWorksheetMachineInput!): WorksheetRevisionResponse
+
+  """
+  An earlier machine works the line again from today. permissions=['can_write_workdays', 'can_manage_rentals']
+  """
+  activateWorksheetMachine(input: WorksheetMachineInput!): WorksheetRevisionResponse
+
+  """
+  Note that an idle machine went back to the yard. permissions=['can_write_workdays']
+  """
+  markWorksheetMachineReturned(input: WorksheetMachineInput!): WorksheetRevisionResponse
+
+  """
+  Remove a replacement from a line with its marks. permissions=['can_write_workdays', 'can_manage_rentals']
+  """
+  removeWorksheetMachine(input: WorksheetMachineInput!): WorksheetRevisionResponse
+
+  """
+  Record a line's machine returned by the customer. permissions=['can_write_workdays']
+  """
+  recordWorksheetOffHire(input: RecordWorksheetOffHireInput!): WorksheetRevisionResponse
+
+  """Close a line's open off-hire. permissions=['can_write_workdays']"""
+  recordWorksheetBackOnHire(input: RecordWorksheetBackOnHireInput!): WorksheetRevisionResponse
+
+  """Delete an off-hire record. permissions=['can_write_workdays']"""
+  deleteWorksheetOffHire(input: WorksheetRecordInput!): WorksheetRevisionResponse
+
+  """Record a machine moving site. permissions=['can_write_workdays']"""
+  moveWorksheetSite(input: MoveWorksheetSiteInput!): WorksheetRevisionResponse
+
+  """Log a lowbed trip. permissions=['can_write_workdays']"""
+  logWorksheetTrip(input: LogWorksheetTripInput!): WorksheetRevisionResponse
+
+  """Delete a lowbed trip. permissions=['can_write_workdays']"""
+  deleteWorksheetTrip(input: WorksheetRecordInput!): WorksheetRevisionResponse
+
+  """
+  Clear a month's marks, extra hours, remarks, site moves and trips. permissions=['can_write_workdays']
+  """
+  clearWorksheetMonth(input: ClearWorksheetMonthInput!): WorksheetRevisionResponse
   createUpdateMaintenanceTask(input: MaintenanceTaskInput!): MaintenanceTaskResponse
   startMaintenance(input: MaintenanceTransitionInput!): MaintenanceTaskResponse
   completeMaintenance(input: MaintenanceTransitionInput!): MaintenanceTaskResponse
   cancelMaintenance(input: MaintenanceTransitionInput!): MaintenanceTaskResponse
-  recordRepairUpdate(input: RepairUpdateInput!): BreakdownResponse
-  markRepairCompleted(input: RepairUpdateInput!): BreakdownResponse
-  markEquipmentReady(input: BreakdownLifecycleInput!): BreakdownResponse
-  reopenBreakdown(input: BreakdownLifecycleInput!): BreakdownResponse
-  correctBreakdown(input: CorrectBreakdownInput!): BreakdownResponse
-  createUpdatePlannedWorkDay(input: PlannedWorkDayInput!): PlannedWorkDayResponse
+
+  """
+  Record a breakdown and start its downtime. permissions=['can_write_breakdowns']
+  """
+  reportBreakdown(input: ReportBreakdownInput!): BreakdownResponse
+
+  """Mark the machine working again. permissions=['can_write_breakdowns']"""
+  resolveBreakdown(input: ResolveBreakdownInput!): BreakdownResponse
+
+  """
+  Correct a breakdown's description or repair record. permissions=['can_write_breakdowns']
+  """
+  updateBreakdown(input: UpdateBreakdownInput!): BreakdownResponse
+
+  """
+  A free machine takes over a broken one's rental item. permissions=['can_write_breakdowns', 'can_manage_rentals']
+  """
+  replaceBrokenEquipment(input: ReplaceBrokenEquipmentInput!): BreakdownResponse
+
+  """Record or correct hours. permissions=['can_write_workdays']"""
   createUpdateWorkEntry(input: WorkEntryInput!): WorkEntryResponse
-  completePlannedWorkDay(input: PlanCompletionInput!): PlannedWorkDayResponse
-  reopenPlannedWorkDay(input: PlanCompletionInput!): PlannedWorkDayResponse
+
+  """
+  Report a day's expected hours, with or without work. permissions=['can_write_workdays']
+  """
+  saveWorkDay(input: WorkDayInput!): WorkDayResponse
+
+  """Void an entry. permissions=['can_write_workdays']"""
   voidWorkEntry(input: VoidWorkEntryInput!): WorkEntryResponse
-  extendRental(input: ExtendRentalInput!): RentalResponse
 
   """Create or update a rental. permissions=['can_manage_rentals']"""
   createUpdateRental(input: RentalInput!): RentalResponse
 
+  """
+  Set or clear an active rental's planned end date; work logs continue past it. permissions=['can_manage_rentals']
+  """
+  extendRental(input: ExtendRentalInput!): RentalResponse
+
+  """Record a rental's last day. permissions=['can_manage_rentals']"""
+  endRental(input: EndRentalInput!): RentalResponse
+
   """Cancel before work. permissions=['can_manage_rentals']"""
   cancelRental(input: CancelRentalInput!): RentalResponse
 
-  """Requires Phase 10 closure checks. permissions=['can_manage_rentals']"""
-  completeRental(input: CompleteRentalInput!): RentalResponse
-
-  """Record a physical return. permissions=['can_manage_rentals']"""
-  releaseRentalEquipment(input: ReleaseRentalEquipmentInput!): EquipmentAssignmentResponse
+  """End a machine's hire early. permissions=['can_manage_rentals']"""
+  releaseHirePeriod(input: ReleaseHirePeriodInput!): HirePeriodResponse
 
   """
-  Requires Phase 11 incident integration. permissions=['can_replace_rental_equipment']
+  Put an item's machine or a substitute back on hire. permissions=['can_manage_rentals']
   """
-  replaceRentalEquipment(input: ReplaceRentalEquipmentInput!): EquipmentAssignmentResponse
-
-  """
-  Requires Phase 11 readiness checks. permissions=['can_replace_rental_equipment']
-  """
-  endRentalReplacement(input: EndRentalReplacementInput!): EquipmentAssignmentResponse
+  returnRentalItem(input: ReturnRentalItemInput!): HirePeriodResponse
 
   """Create or update a currency. permissions=['can_manage_currencies']"""
   saveCurrency(input: CurrencyInput!): CurrencyResponse
 
   """Deactivate a currency. permissions=['can_manage_currencies']"""
   deactivateCurrency(uid: UUID!): CurrencyResponse
-
-  """
-  Create or update a work category. permissions=['can_manage_work_categories']
-  """
-  saveWorkCategory(input: WorkCategoryInput!): WorkCategoryResponse
-
-  """Archive a work category. permissions=['can_manage_work_categories']"""
-  archiveWorkCategory(uid: UUID!): WorkCategoryResponse
 
   """Create or update an operators. permissions=['can_manage_operators']"""
   createUpdateOperator(input: OperatorInput!): OperatorResponse
@@ -3004,6 +3187,187 @@ type Mutation {
   assignRolesToUser(input: AssignRolesInput!): UserResponse
 }
 
+type WorksheetRevisionResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: WorksheetRevisionType
+  dataList: [WorksheetRevisionType]
+}
+
+type WorksheetRevisionType {
+  rentalUid: UUID!
+  revision: Int!
+}
+
+input SaveWorksheetCellsInput {
+  rentalUid: UUID!
+  expectedRevision: Int!
+  marks: [DayMarkCellInput!]
+  extraHours: [ExtraHoursCellInput!]
+  rates: [LineRateInput!]
+}
+
+input DayMarkCellInput {
+  itemUid: UUID!
+  equipmentUid: UUID!
+  workDate: Date!
+
+  """Omit or null to clear the cell."""
+  mark: DayMarkChoices
+
+  """Hours worked on an HOURLY day, 0–8 in half hours."""
+  hours: Decimal
+}
+
+input ExtraHoursCellInput {
+  itemUid: UUID!
+  workDate: Date!
+
+  """
+  Hours above eight, 0.5–16; null or 0 clears the cell and its day charge.
+  """
+  hours: Decimal
+}
+
+input LineRateInput {
+  itemUid: UUID!
+  dailyRate: Decimal!
+}
+
+input SetWorksheetRemarkInput {
+  rentalUid: UUID!
+
+  """The revision the editor loaded; a mismatch is refused (10600)."""
+  expectedRevision: Int
+
+  """The rental line; omit for the lowbed (transport) column."""
+  itemUid: UUID
+  workDate: Date!
+
+  """Empty text deletes the remark."""
+  text: String!
+}
+
+input SetWorksheetExtraHoursDayInput {
+  rentalUid: UUID!
+
+  """The revision the editor loaded; a mismatch is refused (10600)."""
+  expectedRevision: Int
+  itemUid: UUID!
+  workDate: Date!
+  hours: Decimal!
+
+  """
+  One total charge for the day's extra hours; omit for hours × hourly price.
+  """
+  dayPrice: Decimal
+}
+
+input SetWorksheetExtraHourRateInput {
+  rentalUid: UUID!
+
+  """The revision the editor loaded; a mismatch is refused (10600)."""
+  expectedRevision: Int
+  itemUid: UUID!
+
+  """Price per extra hour; omit to use the daily rate ÷ 8."""
+  rate: Decimal
+}
+
+input AddWorksheetMachineInput {
+  rentalUid: UUID!
+
+  """The revision the editor loaded; a mismatch is refused (10600)."""
+  expectedRevision: Int
+  equipmentUid: UUID!
+
+  """Agreed daily rate; omit to copy the equipment's catalogue rate."""
+  dailyRate: Decimal
+  startDate: Date!
+}
+
+input ReplaceWorksheetMachineInput {
+  rentalUid: UUID!
+
+  """The revision the editor loaded; a mismatch is refused (10600)."""
+  expectedRevision: Int
+  itemUid: UUID!
+  equipmentUid: UUID!
+  startDate: Date!
+}
+
+input WorksheetMachineInput {
+  rentalUid: UUID!
+
+  """The revision the editor loaded; a mismatch is refused (10600)."""
+  expectedRevision: Int
+  itemUid: UUID!
+  equipmentUid: UUID!
+}
+
+input RecordWorksheetOffHireInput {
+  rentalUid: UUID!
+
+  """The revision the editor loaded; a mismatch is refused (10600)."""
+  expectedRevision: Int
+  itemUid: UUID!
+  lastDayOnSite: Date!
+
+  """Omit while the machine is still away."""
+  backOnSite: Date
+}
+
+input RecordWorksheetBackOnHireInput {
+  rentalUid: UUID!
+
+  """The revision the editor loaded; a mismatch is refused (10600)."""
+  expectedRevision: Int
+  itemUid: UUID!
+  backOnSite: Date!
+}
+
+input WorksheetRecordInput {
+  rentalUid: UUID!
+
+  """The revision the editor loaded; a mismatch is refused (10600)."""
+  expectedRevision: Int
+  uid: UUID!
+}
+
+input MoveWorksheetSiteInput {
+  rentalUid: UUID!
+
+  """The revision the editor loaded; a mismatch is refused (10600)."""
+  expectedRevision: Int
+  itemUid: UUID!
+  equipmentUid: UUID!
+  movedOn: Date!
+  siteName: String!
+}
+
+input LogWorksheetTripInput {
+  rentalUid: UUID!
+
+  """The revision the editor loaded; a mismatch is refused (10600)."""
+  expectedRevision: Int
+  tripDate: Date!
+  equipmentUid: UUID!
+  tripCount: Int!
+  pricePerTrip: Decimal!
+  origin: String!
+  destination: String!
+}
+
+input ClearWorksheetMonthInput {
+  rentalUid: UUID!
+
+  """The revision the editor loaded; a mismatch is refused (10600)."""
+  expectedRevision: Int
+  year: Int!
+  month: Int!
+}
+
 input MaintenanceTaskInput {
   uid: UUID
   equipmentUid: UUID
@@ -3024,68 +3388,90 @@ input MaintenanceTransitionInput {
   costAmount: Decimal
 }
 
-input RepairUpdateInput {
-  breakdownUid: UUID!
-  performedAt: DateTime!
+input ReportBreakdownInput {
+  equipmentUid: UUID!
+  occurredAt: DateTime!
+
+  """A short name people recognise, e.g. 'EX-01 hydraulic leak'."""
+  title: String!
   description: String!
-  currencyCode: String!
-  resultingStatus: String
-  costAmount: Decimal
-}
 
-input BreakdownLifecycleInput {
-  breakdownUid: UUID!
-  performedAt: DateTime!
-  reason: String!
-}
+  """The work day this breakdown interrupted."""
+  workDayUid: UUID
 
-input CorrectBreakdownInput {
-  uid: UUID!
-  description: String!
-  reason: String!
-}
-
-input PlannedWorkDayInput {
-  uid: UUID
+  """Record the interrupted day for this rental item in the same save."""
   itemUid: UUID
-  plannedDate: Date
-  categoryUid: UUID
-  expectedExtensionMinutes: Int
-  reason: String
+  operatorUid: UUID
+
+  """Normal day-shift minutes worked before the breakdown."""
+  dayMinutes: Int
+  nightMinutes: Int
+  extensionMinutes: Int
+
+  """The interrupted day's expected hours."""
+  expected: ExpectedHoursInput
+}
+
+input ExpectedHoursInput {
+  dayMinutes: Int!
+  nightMinutes: Int!
+  extensionMinutes: Int!
+}
+
+input ResolveBreakdownInput {
+  uid: UUID!
+  resolvedAt: DateTime!
+  repairNotes: String
+  repairCost: Decimal
+  currencyCode: String
+}
+
+input UpdateBreakdownInput {
+  uid: UUID!
+  title: String
+  description: String
+  repairNotes: String
+  repairCost: Decimal
+  currencyCode: String
+}
+
+input ReplaceBrokenEquipmentInput {
+  breakdownUid: UUID!
+  replacementEquipmentUid: UUID!
+
+  """First day the replacement works; may be the breakdown day."""
+  fromDate: Date!
+  reason: String!
 }
 
 input WorkEntryInput {
   uid: UUID
   itemUid: UUID
-  assignmentUid: UUID
-  operatorUid: UUID
   workDate: Date
-  mode: String
-  actualBaseMinutes: Int
-  actualExtensionMinutes: Int
-  categoryUid: UUID
-  expectedExtensionMinutes: Int
-  breakdownUid: UUID
-  occurredAt: DateTime
+  equipmentUid: UUID
+  operatorUid: UUID
+  dayMinutes: Int
+  nightMinutes: Int
+  extensionMinutes: Int
+
+  """The interrupted day this entry finishes."""
+  resumesWorkDayUid: UUID
+
+  """Sets the day's expected hours; not for resumes."""
+  expected: ExpectedHoursInput
   notes: String
-  completePlan: Boolean
   correctionReason: String
-  reviewAttribution: Boolean
 }
 
-input PlanCompletionInput {
-  uid: UUID!
-  reason: String
+input WorkDayInput {
+  itemUid: UUID!
+  workDate: Date!
+  expected: ExpectedHoursInput!
+  notes: String
 }
 
 input VoidWorkEntryInput {
   uid: UUID!
-  reason: String!
-}
-
-input ExtendRentalInput {
-  uid: UUID!
-  plannedEndDate: Date!
   reason: String!
 }
 
@@ -3094,8 +3480,12 @@ input RentalInput {
   customerUid: UUID
   siteName: String
   siteAddress: String
+
+  """Deprecated: every rental is OPEN_ENDED; omit it."""
   periodType: RentalPeriodChoices
   startDate: Date
+
+  """Optional and informational; work can be logged after it."""
   plannedEndDate: Date
   operatorPaymentMode: OperatorPaymentModeChoices
   notes: String
@@ -3111,35 +3501,44 @@ input RentalItemInput {
   reviewedCurrencyCode: String
 }
 
+input ExtendRentalInput {
+  uid: UUID!
+
+  """The new planned end; null clears it."""
+  plannedEndDate: Date
+  reason: String!
+}
+
+input EndRentalInput {
+  uid: UUID!
+
+  """The last day on hire."""
+  endedOn: Date!
+  reason: String
+}
+
 input CancelRentalInput {
   uid: UUID!
   reason: String!
 }
 
-input CompleteRentalInput {
+input ReleaseHirePeriodInput {
   uid: UUID!
-  completedOn: Date!
+
+  """The last day this machine works for the item."""
+  lastDay: Date!
+  notes: String
 }
 
-input ReleaseRentalEquipmentInput {
-  assignmentUid: UUID!
-  releasedAt: DateTime!
-}
-
-input ReplaceRentalEquipmentInput {
+input ReturnRentalItemInput {
   itemUid: UUID!
-  currentAssignmentUid: UUID!
-  breakdownUid: UUID!
-  replacementEquipmentUid: UUID!
-  effectiveAt: DateTime!
-  reason: String!
-}
+  fromDate: Date!
 
-input EndRentalReplacementInput {
-  assignmentUid: UUID!
-  effectiveAt: DateTime!
-  returnToOriginal: Boolean!
-  endNotes: String
+  """
+  A substitute continuing the item's work; omit for the item's own machine.
+  """
+  equipmentUid: UUID
+  notes: String
 }
 
 input CurrencyInput {
@@ -3148,13 +3547,6 @@ input CurrencyInput {
   name: String!
   symbol: String
   decimalPlaces: Int!
-}
-
-input WorkCategoryInput {
-  uid: UUID
-  name: String!
-  minimumBaseMinutes: Int
-  maximumBaseMinutes: Int
 }
 
 input OperatorInput {
@@ -3190,6 +3582,9 @@ input CustomerInput {
   email: String
   address: String
   identificationReference: String
+
+  """Taxpayer identification number: nine digits, e.g. 123-456-789."""
+  tin: String
   active: Boolean
 }
 

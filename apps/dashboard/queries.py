@@ -1,5 +1,7 @@
 """Permission-scoped dashboard projections reuse the owning domain selectors."""
 
+from datetime import datetime, time, timedelta
+
 import graphene
 from django.db.models import Count, Q
 from django.utils import timezone
@@ -20,6 +22,11 @@ from apps.workdays import selectors as work_selectors
 from apps.workdays.types import WorkEntryType
 
 
+def _business_day(work_date):
+    start = timezone.make_aware(datetime.combine(work_date, time.min), timezone.get_default_timezone())
+    return start, start + timedelta(days=1)
+
+
 class DashboardSummaryType(graphene.ObjectType):
     active_rentals = graphene.Int()
     working_equipment = graphene.Int()
@@ -38,9 +45,7 @@ class DashboardAttentionType(graphene.ObjectType):
     destination = graphene.String()
 
     def resolve_label(self, info):
-        return (
-            getattr(self, "description", None) or getattr(self, "title", None) or self.original_equipment.code
-        )
+        return getattr(self, "description", None) or getattr(self, "title", None) or self.equipment.code
 
     def resolve_date(self, info):
         return str(getattr(self, "occurred_at", None) or getattr(self, "due_date", ""))
@@ -86,15 +91,16 @@ class Query(graphene.ObjectType):
         if "can_view_equipments" in permissions:
             require_permission(actor=actor, permission="can_view_equipments")
             data.update(
-                availability_queryset(timezone.now()).aggregate(
+                # Evaluate the work date as a whole business day.
+                availability_queryset(*_business_day(work_date)).aggregate(
                     available_equipment=Count("pk", filter=Q(available_for_assignment=True)),
-                    held_equipment=Count("pk", filter=Q(physically_held=True)),
+                    held_equipment=Count("pk", filter=Q(on_hire=True)),
                     unavailable_equipment=Count("pk", filter=Q(operationally_ready=False)),
                 )
             )
         if "can_view_breakdowns" in permissions:
             data["open_breakdowns"] = breakdown_selectors.breakdowns_queryset(
-                actor=actor, filters=Q(ready_for_work_at__isnull=True)
+                actor=actor, filters=Q(resolved_at__isnull=True)
             ).count()
         if "can_view_maintenance" in permissions:
             data["overdue_maintenance"] = maintenance_selectors.maintenance_summary(actor=actor)["overdue"]
@@ -125,15 +131,13 @@ class Query(graphene.ObjectType):
         validate_pageable(search_dto, sortable={"id", "created_at"}, searchable=set())
         actor = current_user(info)
         if kind == "BREAKDOWN":
-            rows = breakdown_selectors.breakdowns_queryset(
-                actor=actor, filters=Q(ready_for_work_at__isnull=True)
-            )
+            rows = breakdown_selectors.breakdowns_queryset(actor=actor, filters=Q(resolved_at__isnull=True))
         elif kind == "MAINTENANCE":
             rows = maintenance_selectors.maintenance_queryset(
                 actor=actor, filters=Q(status__in=["SCHEDULED", "IN_PROGRESS"], due_date__lt=work_date)
             )
         elif kind == "MISSING":
-            rows = work_selectors.expected_items_queryset(actor=actor, work_date=work_date)
+            rows = work_selectors.missing_logs_queryset(actor=actor, work_date=work_date)
         else:
             raise ValidationError("Choose BREAKDOWN, MAINTENANCE or MISSING attention records.")
         return Page.build_response(code=9001, info=info, data=rows, pageable=search_dto.pageable_param)

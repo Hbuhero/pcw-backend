@@ -1,12 +1,7 @@
 from django.contrib import admin
 
-from apps.business_settings.models import Currency, WorkCategory
-from apps.business_settings.permissions import (
-    MANAGE_CURRENCIES,
-    MANAGE_WORK_CATEGORIES,
-    VIEW_CURRENCIES,
-    VIEW_WORK_CATEGORIES,
-)
+from apps.business_settings.models import Currency
+from apps.business_settings.permissions import MANAGE_CURRENCIES, VIEW_CURRENCIES
 from apps.rbac.selectors import user_has_permission
 
 
@@ -29,26 +24,6 @@ class CurrencyAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return user_has_permission(request.user, MANAGE_CURRENCIES)
-
-    def has_delete_permission(self, request, obj=None):
-        return False
-
-
-@admin.register(WorkCategory)
-class WorkCategoryAdmin(admin.ModelAdmin):
-    list_display = ("name", "minimum_base_minutes", "maximum_base_minutes", "active")
-    list_filter = ("active",)
-    search_fields = ("name",)
-    readonly_fields = ("uid", "created_at", "updated_at", "created_by", "updated_by")
-
-    def has_view_permission(self, request, obj=None):
-        return user_has_permission(request.user, VIEW_WORK_CATEGORIES)
-
-    def has_add_permission(self, request):
-        return user_has_permission(request.user, MANAGE_WORK_CATEGORIES)
-
-    def has_change_permission(self, request, obj=None):
-        return False
 
     def has_delete_permission(self, request, obj=None):
         return False

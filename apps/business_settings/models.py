@@ -32,29 +32,3 @@ class Currency(BaseModel):
     def clean(self):
         if not (self.name or "").strip():
             raise ValidationError({"name": "Currency name must be nonblank."})
-
-
-class WorkCategory(BaseModel):
-    name = models.CharField(max_length=120)
-    minimum_base_minutes = models.PositiveIntegerField(null=True, blank=True)
-    maximum_base_minutes = models.PositiveIntegerField(null=True, blank=True)
-
-    class Meta:
-        db_table = "business_settings_work_category"
-        ordering = ["uid"]
-
-    def __str__(self):
-        return self.name
-
-    def clean(self):
-        errors = {}
-        if not (self.name or "").strip():
-            errors["name"] = "Category name must be nonblank."
-        if (
-            self.minimum_base_minutes is not None
-            and self.maximum_base_minutes is not None
-            and self.maximum_base_minutes <= self.minimum_base_minutes
-        ):
-            errors["maximum_base_minutes"] = "Maximum minutes must exceed minimum minutes."
-        if errors:
-            raise ValidationError(errors)

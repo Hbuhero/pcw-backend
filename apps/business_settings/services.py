@@ -1,13 +1,12 @@
-"""Currency and category rules shared by API and internal callers."""
+"""Currency rules shared by API and internal callers."""
 
 from uuid import UUID
 
-from django.apps import apps
 from django.contrib.auth.models import AbstractBaseUser
 from django.db import transaction
 
-from apps.business_settings.models import Currency, WorkCategory
-from apps.business_settings.permissions import MANAGE_CURRENCIES, MANAGE_WORK_CATEGORIES
+from apps.business_settings.models import Currency
+from apps.business_settings.permissions import MANAGE_CURRENCIES
 from apps.core.business import require_permission
 from apps.core.context import acting_as
 from apps.core.exceptions import DuplicateError, NotFoundError, ValidationError
@@ -72,85 +71,5 @@ def deactivate_currency(*, actor: AbstractBaseUser, uid: UUID) -> Currency:
         row = Currency.objects.select_for_update().filter(uid=uid).first()
         if row is None:
             raise NotFoundError("Currency not found.", code=10400)
-        row.deactivate()
-        return row
-
-
-def _validate_category(
-    *, name: str, minimum_base_minutes: int | None, maximum_base_minutes: int | None
-) -> None:
-    if not name.strip() or len(name.strip()) > 120:
-        raise ValidationError("Category name must contain 1 to 120 characters.")
-    for bound in (minimum_base_minutes, maximum_base_minutes):
-        if bound is not None and (type(bound) is not int or bound < 0):
-            raise ValidationError("Category reference bounds must be nonnegative integer minutes.")
-    if (
-        minimum_base_minutes is not None
-        and maximum_base_minutes is not None
-        and maximum_base_minutes <= minimum_base_minutes
-    ):
-        raise ValidationError("Maximum reference minutes must exceed the minimum.")
-
-
-def create_work_category(
-    *,
-    actor: AbstractBaseUser,
-    name: str,
-    minimum_base_minutes: int | None = None,
-    maximum_base_minutes: int | None = None,
-) -> WorkCategory:
-    require_permission(actor=actor, permission=MANAGE_WORK_CATEGORIES)
-    _validate_category(
-        name=name, minimum_base_minutes=minimum_base_minutes, maximum_base_minutes=maximum_base_minutes
-    )
-    with transaction.atomic(), acting_as(actor):
-        return WorkCategory.objects.create(
-            name=name.strip(),
-            minimum_base_minutes=minimum_base_minutes,
-            maximum_base_minutes=maximum_base_minutes,
-        )
-
-
-def update_work_category(
-    *,
-    actor: AbstractBaseUser,
-    uid: UUID,
-    name: str,
-    minimum_base_minutes: int | None = None,
-    maximum_base_minutes: int | None = None,
-    supplied_fields: frozenset[str] | None = None,
-) -> WorkCategory:
-    require_permission(actor=actor, permission=MANAGE_WORK_CATEGORIES)
-    with transaction.atomic(), acting_as(actor):
-        row = WorkCategory.objects.select_for_update().filter(uid=uid).first()
-        if row is None:
-            raise NotFoundError("Work category not found.")
-        if supplied_fields is not None:
-            if "minimum_base_minutes" not in supplied_fields:
-                minimum_base_minutes = row.minimum_base_minutes
-            if "maximum_base_minutes" not in supplied_fields:
-                maximum_base_minutes = row.maximum_base_minutes
-        _validate_category(
-            name=name, minimum_base_minutes=minimum_base_minutes, maximum_base_minutes=maximum_base_minutes
-        )
-        if apps.get_model("workdays", "PlannedWorkDay").objects.filter(category=row).exists():
-            if (minimum_base_minutes, maximum_base_minutes) != (
-                row.minimum_base_minutes,
-                row.maximum_base_minutes,
-            ):
-                raise ValidationError("Referenced category definitions cannot change; create a new category.")
-        row.name = name.strip()
-        row.minimum_base_minutes = minimum_base_minutes
-        row.maximum_base_minutes = maximum_base_minutes
-        row.save()
-        return row
-
-
-def archive_work_category(*, actor: AbstractBaseUser, uid: UUID) -> WorkCategory:
-    require_permission(actor=actor, permission=MANAGE_WORK_CATEGORIES)
-    with transaction.atomic(), acting_as(actor):
-        row = WorkCategory.objects.select_for_update().filter(uid=uid).first()
-        if row is None:
-            raise NotFoundError("Work category not found.")
         row.deactivate()
         return row

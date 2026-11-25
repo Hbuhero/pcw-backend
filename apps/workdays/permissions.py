@@ -7,17 +7,17 @@ EXPORT_WORKDAYS = "can_export_workdays"
 GROUPS = [
     Group(
         name="Work Log",
-        description="Planned work, actual contributions and reporting obligations.",
+        description="Work days, recorded hours and daily reporting.",
         permissions=[
             Perm(
                 VIEW_WORKDAYS,
                 "View work logs",
-                "Read planned days, actual contributions and daily missing-log summaries. Read-only.",
+                "Read work days, hours, unit totals and missing-log summaries. Read-only.",
             ),
             Perm(
                 MANAGE_WORKDAYS,
                 "Record and correct work",
-                "Record work, correct measured contributions and complete or reopen planned days.",
+                "Record work days and hours, resume interrupted days, and correct or void entries.",
             ),
             Perm(
                 EXPORT_WORKDAYS,

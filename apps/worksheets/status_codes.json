@@ -1,0 +1,6 @@
+[
+  {"code": 10600, "status": false, "messageEn": "The work sheet was changed by someone else. Reload it and try again.", "messageSw": "Jedwali la kazi limebadilishwa na mtu mwingine. Lipakie upya kisha ujaribu tena."},
+  {"code": 10601, "status": false, "messageEn": "Rental line not found on this rental.", "messageSw": "Mstari wa ukodishaji haujapatikana kwenye ukodishaji huu."},
+  {"code": 10602, "status": false, "messageEn": "Lowbed trip not found.", "messageSw": "Safari ya lowbed haijapatikana."},
+  {"code": 10603, "status": false, "messageEn": "Off-hire record not found.", "messageSw": "Rekodi ya kurudishwa haijapatikana."}
+]

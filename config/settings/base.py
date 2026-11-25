@@ -126,8 +126,8 @@ PROJECT_APPS: list[str] = [
     "apps.breakdowns",
     "apps.maintenance",
     "apps.dashboard",
-    "apps.billing",
     "apps.payments",
+    "apps.worksheets",
     # <scaffold:project-apps>
 ]
 
@@ -237,6 +237,12 @@ MFA_REQUIRED_ROLES = env.list("MFA_REQUIRED_ROLES", default=[])
 # Public self sign-up. Off by default: most internal systems create accounts
 # from the admin screens (invite) or a directory. Turn on for public portals.
 ALLOW_SELF_REGISTRATION = env.bool("ALLOW_SELF_REGISTRATION", default=False)
+# Sample customers, equipment and operators for demos (`manage.py seed`). Never in
+# production: the entrypoint seeds on every start and the checks refuse it there.
+SEED_DEMO_DATA = env.bool("SEED_DEMO_DATA", default=False)
+# The demo back-office login seeded with the demo data (temporary BACKOFFICE role).
+DEMO_BACKOFFICE_EMAIL = env.str("DEMO_BACKOFFICE_EMAIL", default="backoffice@pcw.local")
+DEMO_BACKOFFICE_PASSWORD = env.str("DEMO_BACKOFFICE_PASSWORD", default="Backoffice@2026")
 # What a person must have filled in before `User.is_profile_complete` is true.
 PROFILE_REQUIRED_FIELDS = env.list("PROFILE_REQUIRED_FIELDS", default=["first_name", "last_name", "phone"])
 # Country calling code assumed for a bare local mobile number.

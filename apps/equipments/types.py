@@ -63,9 +63,8 @@ class EquipmentUnavailabilityType(DjangoObjectType):
         return self.equipment.code
 
     def resolve_incident_uid(self, info):
-        incidents = getattr(self, "breakdown_incidents", None)
-        incident = incidents.first() if incidents is not None else None
-        return incident.uid if incident else None
+        breakdown = getattr(self, "breakdown", None)
+        return breakdown.uid if breakdown else None
 
     def resolve_is_current(self, info):
         return self.is_current
@@ -78,15 +77,14 @@ class EquipmentAvailabilityType(graphene.ObjectType):
     evaluated_at = graphene.DateTime()
     availability_status = EquipmentAvailabilityStatusEnum()
     operationally_ready = graphene.Boolean()
-    physically_held = graphene.Boolean()
-    assigned = graphene.Boolean()
-    committed = graphene.Boolean()
-    commitment_rental_number = graphene.String()
+    hired = graphene.Boolean(description="Another hire period overlaps the requested dates.")
+    on_hire = graphene.Boolean(description="A hire period covers the first requested date.")
+    hire_rental_number = graphene.String()
     available_for_assignment = graphene.Boolean()
     current_unavailability_reason = graphene.String()
     current_rental_number = graphene.String()
     current_rental_item_uid = graphene.UUID()
-    current_equipment_assignment_uid = graphene.UUID()
+    current_hire_period_uid = graphene.UUID()
     has_rate = graphene.Boolean()
     rate_selectable = graphene.Boolean()
     active = graphene.Boolean()

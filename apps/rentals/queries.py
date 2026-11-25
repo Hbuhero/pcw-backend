@@ -1,10 +1,7 @@
 """Rental GraphQL reads using the customer register's Page/Response conventions."""
 
-from datetime import datetime, time, timedelta
-
 import graphene
 from django.db.models import Q
-from django.utils import timezone
 
 from apps.core.business import validate_pageable
 from apps.core.decorators import has_permission, log_errors_and_warnings
@@ -16,15 +13,9 @@ from apps.core.graphql.search import GenericSpecificationSearch
 from apps.core.validators import validate_date_range
 from apps.rentals import selectors
 from apps.rentals.inputs import RentalFilterInput
-from apps.rentals.models import EquipmentAssignment, Rental, RentalItem
+from apps.rentals.models import HirePeriod, Rental, RentalItem
 from apps.rentals.permissions import VIEW_RENTALS
-from apps.rentals.types import (
-    EquipmentAssignmentType,
-    RentalCompletionReviewType,
-    RentalItemType,
-    RentalSummaryType,
-    RentalType,
-)
+from apps.rentals.types import HirePeriodType, RentalItemType, RentalSummaryType, RentalType
 
 RENTAL_FIELDS = frozenset(
     {
@@ -40,9 +31,7 @@ RENTAL_FIELDS = frozenset(
     }
 )
 ITEM_FIELDS = frozenset({"id", "uid", "agreed_daily_rate", "currency", "created_at"})
-ASSIGNMENT_FIELDS = frozenset(
-    {"id", "uid", "effective_from", "effective_until", "equipment_released_at", "created_at"}
-)
+HIRE_PERIOD_FIELDS = frozenset({"id", "uid", "start_date", "end_date", "created_at"})
 
 
 def _rental_filters(filters: RentalFilterInput | None) -> Q:
@@ -54,8 +43,8 @@ def _rental_filters(filters: RentalFilterInput | None) -> Q:
         if value is not None:
             criteria &= Q(**{lookup: value})
     if filters.equipment_uid:
-        criteria &= Q(items__original_equipment__uid=filters.equipment_uid) | Q(
-            items__equipment_assignments__equipment__uid=filters.equipment_uid
+        criteria &= Q(items__equipment__uid=filters.equipment_uid) | Q(
+            items__hire_periods__equipment__uid=filters.equipment_uid
         )
     if filters.status is not None:
         criteria &= Q(status=to_values(filters.status))
@@ -70,15 +59,16 @@ def _rental_filters(filters: RentalFilterInput | None) -> Q:
             | Q(customer__name__icontains=term)
             | Q(site_name__icontains=term)
             | Q(site_address__icontains=term)
-            | Q(items__original_equipment__code__icontains=term)
-            | Q(items__original_equipment__name__icontains=term)
-            | Q(items__equipment_assignments__equipment__code__icontains=term)
-            | Q(items__equipment_assignments__equipment__name__icontains=term)
+            | Q(items__equipment__code__icontains=term)
+            | Q(items__equipment__name__icontains=term)
+            | Q(items__hire_periods__equipment__code__icontains=term)
+            | Q(items__hire_periods__equipment__name__icontains=term)
         )
 
     validate_date_range(filters.date_from, filters.date_to, allow_future=True)
     if filters.date_from:
-        criteria &= Q(planned_end_date__isnull=True) | Q(planned_end_date__gte=filters.date_from)
+        # A rental runs until it is ended; its planned end date is only a note.
+        criteria &= Q(ended_on__isnull=True, status="ACTIVE") | Q(ended_on__gte=filters.date_from)
     if filters.date_to:
         criteria &= Q(start_date__lte=filters.date_to)
     return criteria
@@ -93,19 +83,16 @@ class Query(graphene.ObjectType):
     get_rental_item_pageable = Page(
         RentalItemType, rental_uid=graphene.UUID(required=True), search_dto=SearchDataDto(required=True)
     )
-    get_equipment_assignment = Response(EquipmentAssignmentType, uid=graphene.UUID(required=True))
-    get_equipment_assignment_pageable = Page(
-        EquipmentAssignmentType,
-        item_uid=graphene.UUID(required=True),
+    get_hire_period = Response(HirePeriodType, uid=graphene.UUID(required=True))
+    get_hire_period_pageable = Page(
+        HirePeriodType,
         search_dto=SearchDataDto(required=True),
-        work_date=graphene.Date(),
+        item_uid=graphene.UUID(),
+        rental_uid=graphene.UUID(),
+        equipment_uid=graphene.UUID(),
+        work_date=graphene.Date(description="Only periods covering this date."),
     )
     get_rental_summary = Response(RentalSummaryType, filters=RentalFilterInput())
-    get_rental_completion_review = Response(
-        RentalCompletionReviewType,
-        uid=graphene.UUID(required=True),
-        completed_on=graphene.Date(required=True),
-    )
 
     @staticmethod
     @has_permission(permissions=[VIEW_RENTALS])
@@ -147,25 +134,28 @@ class Query(graphene.ObjectType):
     @staticmethod
     @has_permission(permissions=[VIEW_RENTALS])
     @log_errors_and_warnings
-    def resolve_get_equipment_assignment(root, info, uid):
-        row = selectors.get_assignment(actor=current_user(info), uid=uid)
+    def resolve_get_hire_period(root, info, uid):
+        row = selectors.get_hire_period(actor=current_user(info), uid=uid)
         return Response.build_response(code=9001, info=info, data=row)
 
     @staticmethod
     @has_permission(permissions=[VIEW_RENTALS])
     @log_errors_and_warnings
-    def resolve_get_equipment_assignment_pageable(root, info, item_uid, search_dto, work_date=None):
-        validate_pageable(search_dto, sortable=ASSIGNMENT_FIELDS, searchable=ASSIGNMENT_FIELDS)
-        rows = selectors.assignments_queryset(
-            actor=current_user(info),
-            item_uid=item_uid,
-            filters=GenericSpecificationSearch.build_search_filters(search_dto, model=EquipmentAssignment),
-        )
+    def resolve_get_hire_period_pageable(
+        root, info, search_dto, item_uid=None, rental_uid=None, equipment_uid=None, work_date=None
+    ):
+        validate_pageable(search_dto, sortable=HIRE_PERIOD_FIELDS, searchable=HIRE_PERIOD_FIELDS)
+        criteria = GenericSpecificationSearch.build_search_filters(search_dto, model=HirePeriod)
+        for value, lookup in (
+            (item_uid, "rental_item__uid"),
+            (rental_uid, "rental_item__rental__uid"),
+            (equipment_uid, "equipment__uid"),
+        ):
+            if value is not None:
+                criteria &= Q(**{lookup: value})
         if work_date is not None:
-            start = timezone.make_aware(datetime.combine(work_date, time.min))
-            rows = rows.filter(effective_from__lt=start + timedelta(days=1)).filter(
-                Q(effective_until__isnull=True) | Q(effective_until__gt=start)
-            )
+            criteria &= Q(start_date__lte=work_date) & (Q(end_date__isnull=True) | Q(end_date__gte=work_date))
+        rows = selectors.hire_periods_queryset(actor=current_user(info), filters=criteria)
         return Page.build_response(code=9001, info=info, pageable=search_dto.pageable_param, data=rows)
 
     @staticmethod
@@ -174,10 +164,3 @@ class Query(graphene.ObjectType):
     def resolve_get_rental_summary(root, info, filters=None):
         summary = selectors.rental_summary(actor=current_user(info), filters=_rental_filters(filters))
         return Response.build_response(code=9001, info=info, data=summary)
-
-    @staticmethod
-    @has_permission(permissions=[VIEW_RENTALS])
-    @log_errors_and_warnings
-    def resolve_get_rental_completion_review(root, info, uid, completed_on):
-        review = selectors.completion_review(actor=current_user(info), uid=uid, completed_on=completed_on)
-        return Response.build_response(code=9001, info=info, data=review)
