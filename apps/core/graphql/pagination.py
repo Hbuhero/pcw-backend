@@ -13,9 +13,11 @@ Output:
 
 import graphene
 from django.conf import settings
+from django.core.exceptions import FieldError
 from django.core.paginator import EmptyPage, Paginator
 
 from apps.core.enums import SearchCombinationTypeEnum, SearchOperationTypeEnum
+from apps.core.exceptions import ValidationError
 from apps.core.graphql.status import get_status, resolve_message
 from apps.core.utils import camel_to_snake
 
@@ -126,7 +128,11 @@ class Page(graphene.Field):
             sort_by = camel_to_snake(pageable.sort_by or "id")
             direction = (pageable.sort_direction or "DESC").upper()
             order_field = f"-{sort_by}" if direction == "DESC" else sort_by
-            data = data.order_by(order_field)
+            try:
+                data = data.order_by(order_field)
+            except FieldError:
+                # A client asking for a field the model doesn't have is bad input, not a crash.
+                raise ValidationError(f"This list can't be sorted by '{pageable.sort_by}'.") from None
 
             items_per_page = clamp_page_size(pageable.items_per_page)
             page_number = max(1, pageable.page_number or 1)
