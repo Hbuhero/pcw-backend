@@ -74,6 +74,21 @@ def test_reports_drifted_selection(tmp_path, toy_schema):
     assert "manager" in failures[0]
 
 
+def test_reads_gql_tagged_documents(tmp_path, toy_schema):
+    """Apollo code writes ``gql`...``; those must be checked, not silently skipped."""
+    app = tmp_path / "app"
+    _write(
+        app / "store/entities/me/me.graphql.ts",
+        """
+        import gql from 'graphql-tag';
+        export const ME_FIELDS = `uid`;
+        export const ME_QUERY = gql`query Me { me { ${ME_FIELDS} department { manager } } }`;
+        """,
+    )
+    failures = validate_documents(toy_schema, collect_documents(app))
+    assert len(failures) == 1 and "me.graphql.ts::ME_QUERY" in failures[0] and "manager" in failures[0]
+
+
 def test_reports_unresolved_interpolation(tmp_path, toy_schema):
     app = tmp_path / "app"
     _write(app / "core/x/x.graphql.ts", "export const Q = `query Q { me { ${MISSING} } }`;\n")

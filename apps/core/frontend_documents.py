@@ -29,7 +29,8 @@ from graphql import GraphQLSchema, parse, validate
 DOC_SUFFIXES = (".graphql.ts", ".queries.ts", ".mutations.ts", ".fragments.ts")
 ENV_FRONTEND_DIR = "FRONTEND_APP_DIR"
 
-_CONST_RE = re.compile(r"(?:export\s+)?const\s+(\w+)\s*(?::\s*string)?\s*=\s*`([^`]*)`", re.S)
+# Plain template strings and graphql-tag ones (`gql`...``) — Apollo Angular code uses the latter.
+_CONST_RE = re.compile(r"(?:export\s+)?const\s+(\w+)\s*(?::\s*string)?\s*=\s*(?:gql\s*)?`([^`]*)`", re.S)
 _IMPORT_RE = re.compile(r"import\s*\{([^}]*)\}\s*from\s*['\"]([^'\"]+)['\"]")
 _INTERP_RE = re.compile(r"\$\{\s*(\w+)\s*\}")
 _MAX_RESOLVE_PASSES = 8
