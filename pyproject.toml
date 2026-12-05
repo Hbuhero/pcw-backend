@@ -120,8 +120,8 @@ layers = [
     "apps.workdays",
     "apps.rentals",  # project
     "apps.customers",  # project
-    "apps.equipments",  # project
     "apps.operators",  # project
+    "apps.equipments",  # project
     "apps.business_settings",  # project
     # <scaffold:project-layers>
     "apps.sso",  # module:sso

@@ -1168,30 +1168,15 @@ type OperatorType {
   deactivatedAt: DateTime
   name: String!
   phone: String!
+  dateOfBirth: Date
+  licenceNumber: String
+  nextOfKinName: String!
+  nextOfKinPhone: String!
   createdByName: String
   updatedByName: String
-}
 
-type OperatorPageResponse {
-  status: Boolean
-  code: Int
-  message: String
-  content: [OperatorType]
-  page: PageObject
-}
-
-input OperatorFilterInput {
-  uid: UUID
-  search: String
-  includeInactive: Boolean = false
-}
-
-type EquipmentResponse {
-  status: Boolean
-  code: Int
-  message: String
-  data: EquipmentType
-  dataList: [EquipmentType]
+  """Equipment this operator can operate."""
+  equipments: [EquipmentType!]!
 }
 
 type EquipmentType {
@@ -1213,6 +1198,31 @@ type EquipmentType {
 enum EquipmentAvailabilityStatusChoices {
   AVAILABLE
   UNAVAILABLE
+}
+
+type OperatorPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [OperatorType]
+  page: PageObject
+}
+
+input OperatorFilterInput {
+  uid: UUID
+  search: String
+
+  """Only operators qualified to operate this equipment."""
+  equipmentUid: UUID
+  includeInactive: Boolean = false
+}
+
+type EquipmentResponse {
+  status: Boolean
+  code: Int
+  message: String
+  data: EquipmentType
+  dataList: [EquipmentType]
 }
 
 type EquipmentPageResponse {
@@ -2166,7 +2176,6 @@ type NotificationPreferenceType {
   name: String
   description: String
   channel: NotificationChannelChoices
-  mandatory: Boolean
   enabled: Boolean
 }
 
@@ -3553,6 +3562,15 @@ input OperatorInput {
   uid: UUID
   name: String
   phone: String
+  dateOfBirth: Date
+  licenceNumber: String
+  nextOfKinName: String
+  nextOfKinPhone: String
+
+  """
+  The full set of equipment the operator can operate; omit to keep it unchanged.
+  """
+  equipmentUids: [UUID!]
   active: Boolean
 }
 

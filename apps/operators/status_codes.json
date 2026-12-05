@@ -1,3 +1,6 @@
 [
-  {"code": 10200, "status": false, "messageEn": "Operator not found.", "messageSw": "Operator haipatikani."}
+  {"code": 10200, "status": false, "messageEn": "Operator not found.", "messageSw": "Operator haipatikani."},
+  {"code": 10201, "status": false, "messageEn": "An operator with this licence number already exists.", "messageSw": "Operator mwenye namba hii ya leseni tayari yupo."},
+  {"code": 10202, "status": false, "messageEn": "Next of kin phone must differ from the operator's phone.", "messageSw": "Namba ya simu ya ndugu wa karibu lazima iwe tofauti na ya operator."},
+  {"code": 10203, "status": false, "messageEn": "Select existing, active equipment.", "messageSw": "Chagua vifaa vilivyopo na vilivyo hai."}
 ]

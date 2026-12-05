@@ -34,9 +34,16 @@ class Query(graphene.ObjectType):
         if filters:
             if filters.uid:
                 criteria &= Q(uid=filters.uid)
+            if filters.equipment_uid:
+                # One filter() call so the join only sees live links: no duplicate rows.
+                criteria &= Q(
+                    equipment_links__equipment__uid=filters.equipment_uid, equipment_links__deleted=False
+                )
             if (filters.search or "").strip():
                 term = filters.search.strip()
-                criteria &= Q(name__icontains=term) | Q(phone__icontains=term)
+                criteria &= (
+                    Q(name__icontains=term) | Q(phone__icontains=term) | Q(licence_number__icontains=term)
+                )
         rows = selectors.operators_queryset(
             criteria, include_inactive=bool(filters and filters.include_inactive)
         )

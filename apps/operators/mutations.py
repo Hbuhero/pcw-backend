@@ -33,6 +33,11 @@ class CreateUpdateOperator(graphene.Mutation):
                 actor=actor,
                 name=input.name,
                 phone=input.phone,
+                date_of_birth=input.date_of_birth,
+                licence_number=input.licence_number,
+                next_of_kin_name=input.next_of_kin_name,
+                next_of_kin_phone=input.next_of_kin_phone,
+                equipment_uids=input.equipment_uids or (),
             )
         else:
             row = services.update_operator(
@@ -41,6 +46,11 @@ class CreateUpdateOperator(graphene.Mutation):
                 name=input.name,
                 phone=input.phone,
                 active=input.active,
+                date_of_birth=input.date_of_birth,
+                licence_number=input.licence_number,
+                next_of_kin_name=input.next_of_kin_name,
+                next_of_kin_phone=input.next_of_kin_phone,
+                equipment_uids=input.equipment_uids,
             )
 
         return Response.build_response(code=9001, info=info, data=row)

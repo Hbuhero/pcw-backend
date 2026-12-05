@@ -43,7 +43,11 @@ class GenericSpecificationSearch:
         if not search_data or not getattr(search_data, "search_fields", None):
             return filters
 
-        combine_and = search_data.search_combination_type != SearchCombinationType.OR.value
+        # GraphQL hands enum inputs over as members (SearchCombinationType.OR), plain callers as strings.
+        combination = getattr(
+            search_data.search_combination_type, "value", search_data.search_combination_type
+        )
+        combine_and = combination != SearchCombinationType.OR.value
 
         valid_fields = None
         if model is not None:

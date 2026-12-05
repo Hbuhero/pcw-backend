@@ -28,6 +28,9 @@ The [schema snapshot](schema.graphql) is the complete API contract.
 
 - Customers and operators are business contacts, separate from authentication
   users. Customer identification/reference text is optional.
+- Operators carry date of birth, a licence number unique among operators that are
+  not deleted, next of kin, and the equipment they can operate (one audited link per
+  machine). See the [operators guide](../apps/operators/README.md).
 - Shared validators handle names, phones, email and monetary values. Currency
   precision is limited to the two decimal places supported by monetary storage.
   Referenced currency codes and precision cannot change.
