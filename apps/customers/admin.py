@@ -9,9 +9,9 @@ from apps.rbac.selectors import user_has_permission
 
 @admin.register(Customer)
 class CustomerAdmin(admin.ModelAdmin):
-    list_display = ("name", "phone", "email", "active", "updated_at")
+    list_display = ("name", "phone", "tin", "vrn", "representative_name", "active", "updated_at")
     list_filter = ("active",)
-    search_fields = ("name", "phone", "email")
+    search_fields = ("name", "phone", "email", "tin", "vrn", "representative_name")
     readonly_fields = (
         "uid",
         "created_at",

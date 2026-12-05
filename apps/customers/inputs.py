@@ -9,8 +9,12 @@ class CustomerInput(graphene.InputObjectType):
     phone = graphene.String()
     email = graphene.String()
     address = graphene.String()
-    identification_reference = graphene.String()
-    tin = graphene.String(description="Taxpayer identification number: nine digits, e.g. 123-456-789.")
+    tin = graphene.String(
+        description="Optional taxpayer identification number, written as 123-456-789. Unique."
+    )
+    vrn = graphene.String(description="Optional TRA VAT registration number, written as 40-012345-A. Unique.")
+    representative_name = graphene.String(description="Required: the person who speaks for the customer.")
+    representative_phone = graphene.String(description="Required: the representative's phone number.")
     active = graphene.Boolean()
 
 

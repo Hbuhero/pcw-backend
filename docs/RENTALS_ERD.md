@@ -50,7 +50,10 @@ erDiagram
         string phone
         string email
         text address
-        string identification_reference
+        string tin
+        string vrn
+        string representative_name
+        string representative_phone
         boolean active
     }
 

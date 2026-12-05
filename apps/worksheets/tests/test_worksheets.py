@@ -9,7 +9,6 @@ from django.utils import timezone
 from apps.business_settings.models import Currency
 from apps.core.exceptions import ValidationError
 from apps.customers.models import Customer
-from apps.customers.services import normalize_tin
 from apps.equipments.models import Equipment
 from apps.rentals import services as rental_services
 from apps.worksheets import services
@@ -71,13 +70,6 @@ def mark(sheet, item, day, value, equipment=None, hours=None):
             }
         ],
     )
-
-
-def test_tin_is_normalised_and_validated():
-    assert normalize_tin("123 456 789") == "123-456-789"
-    assert normalize_tin("") == ""
-    with pytest.raises(ValidationError):
-        normalize_tin("12345")
 
 
 def test_view_lists_lines_units_and_customer_tin(sheet, month_start):

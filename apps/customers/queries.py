@@ -47,8 +47,10 @@ class Query(graphene.ObjectType):
                     | Q(phone__icontains=term)
                     | Q(email__icontains=term)
                     | Q(address__icontains=term)
-                    | Q(identification_reference__icontains=term)
                     | Q(tin__icontains=term)
+                    | Q(vrn__icontains=term)
+                    | Q(representative_name__icontains=term)
+                    | Q(representative_phone__icontains=term)
                 )
 
         customers = selectors.customers_queryset(

@@ -25,7 +25,8 @@ class CreateUpdateCustomer(graphene.Mutation):
         actor = current_user(info)
         if "uid" in input and not Utils.empty_and_null_checker(input, ["uid"]):
             return Response.build_response(code=9005, info=info)
-        if not Utils.empty_and_null_checker(input, ["name", "phone"]) or not input.name.strip():
+        required = ["name", "phone", "representative_name", "representative_phone"]
+        if not Utils.empty_and_null_checker(input, required) or not input.name.strip():
             return Response.build_response(code=9005, info=info)
 
         if input.uid is None:
@@ -35,8 +36,10 @@ class CreateUpdateCustomer(graphene.Mutation):
                 phone=input.phone,
                 email=input.email,
                 address=input.address,
-                identification_reference=input.identification_reference,
                 tin=input.tin,
+                vrn=input.vrn,
+                representative_name=input.representative_name,
+                representative_phone=input.representative_phone,
             )
         else:
             customer = services.update_customer(
@@ -47,8 +50,10 @@ class CreateUpdateCustomer(graphene.Mutation):
                 email=input.email,
                 address=input.address,
                 active=input.active,
-                identification_reference=input.identification_reference,
                 tin=input.tin,
+                vrn=input.vrn,
+                representative_name=input.representative_name,
+                representative_phone=input.representative_phone,
             )
 
         return Response.build_response(code=9001, info=info, data=customer)
@@ -70,8 +75,8 @@ class DeleteCustomer(graphene.Mutation):
 
 class Mutation(graphene.ObjectType):
     create_update_customer = CreateUpdateCustomer.Field(
-        description="Create or update a customers. permissions=['can_manage_customers']"
+        description="Create or update a customer. permissions=['can_manage_customers']"
     )
     delete_customer = DeleteCustomer.Field(
-        description="Delete a customers. permissions=['can_manage_customers']"
+        description="Delete a customer. permissions=['can_manage_customers']"
     )

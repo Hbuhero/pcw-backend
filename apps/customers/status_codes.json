@@ -1,3 +1,6 @@
 [
-  {"code": 10000, "status": false, "messageEn": "Customer not found.", "messageSw": "Customer haipatikani."}
+  {"code": 10000, "status": false, "messageEn": "Customer not found.", "messageSw": "Customer haipatikani."},
+  {"code": 10001, "status": false, "messageEn": "A customer with this phone number already exists.", "messageSw": "Customer mwenye namba hii ya simu tayari yupo."},
+  {"code": 10002, "status": false, "messageEn": "Another customer already has this TIN.", "messageSw": "Customer mwingine tayari ana TIN hii."},
+  {"code": 10003, "status": false, "messageEn": "Another customer already has this VRN.", "messageSw": "Customer mwingine tayari ana VRN hii."}
 ]

@@ -27,7 +27,8 @@ The [schema snapshot](schema.graphql) is the complete API contract.
 ## Data and history
 
 - Customers and operators are business contacts, separate from authentication
-  users. Customer identification/reference text is optional.
+  users. Customers carry a representative and an optional TIN and VRN, each unique when
+  given. See the [customers guide](../apps/customers/README.md).
 - Operators carry date of birth, a licence number unique among operators that are
   not deleted, next of kin, and the equipment they can operate (one audited link per
   machine). See the [operators guide](../apps/operators/README.md).

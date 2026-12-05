@@ -1335,10 +1335,14 @@ type CustomerType {
   phone: String!
   email: String!
   address: String!
-  identificationReference: String!
 
   """Taxpayer identification number, e.g. 123-456-789."""
   tin: String!
+
+  """TRA VAT registration number, e.g. 40-012345-A."""
+  vrn: String!
+  representativeName: String!
+  representativePhone: String!
   createdByName: String
   updatedByName: String
 }
@@ -2948,10 +2952,10 @@ type Mutation {
   """Delete equipments. permissions=['can_manage_equipments']"""
   deleteEquipment(uid: UUID!): EquipmentResponse
 
-  """Create or update a customers. permissions=['can_manage_customers']"""
+  """Create or update a customer. permissions=['can_manage_customers']"""
   createUpdateCustomer(input: CustomerInput!): CustomerResponse
 
-  """Delete a customers. permissions=['can_manage_customers']"""
+  """Delete a customer. permissions=['can_manage_customers']"""
   deleteCustomer(uid: UUID!): CustomerResponse
 
   """permissions=['can_create_workflow']"""
@@ -3599,10 +3603,20 @@ input CustomerInput {
   phone: String
   email: String
   address: String
-  identificationReference: String
 
-  """Taxpayer identification number: nine digits, e.g. 123-456-789."""
+  """
+  Optional taxpayer identification number, written as 123-456-789. Unique.
+  """
   tin: String
+
+  """Optional TRA VAT registration number, written as 40-012345-A. Unique."""
+  vrn: String
+
+  """Required: the person who speaks for the customer."""
+  representativeName: String
+
+  """Required: the representative's phone number."""
+  representativePhone: String
   active: Boolean
 }
 
