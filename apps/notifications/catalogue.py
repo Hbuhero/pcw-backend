@@ -16,6 +16,7 @@ Each app declares its categories in its own ``notifications.py``::
             code=INVOICE_APPROVED,
             name="Invoice approved",
             description="Sent to the requester when their invoice is approved.",
+            channels=("INAPP", "EMAIL", "SMS"),
             templates=[
                 Template("EMAIL", subject="Invoice {number} approved",
                          body="Dear {full_name}, invoice {number} was approved."),
@@ -23,6 +24,10 @@ Each app declares its categories in its own ``notifications.py``::
             ],
         ),
     ]
+
+``channels`` names every channel the app actually sends the category on. The
+preferences screen offers exactly those, so a person is never shown a switch
+for a message that cannot reach them that way.
 
 Categories are stored as plain strings, so adding one never needs a database
 migration. ``manage.py seed`` installs the declared templates when no template
@@ -57,6 +62,7 @@ class Category:
     code: str
     name: str
     description: str = ""
+    channels: tuple[str, ...] = ()
     mandatory: bool = False
     sensitive: bool = False
     templates: list[Template] = field(default_factory=list)
@@ -108,6 +114,12 @@ def is_mandatory(code: str | None) -> bool:
     return bool(category and category.mandatory)
 
 
+def sends_on(code: str | None, channel: str | None) -> bool:
+    """Whether the category is declared to go out on ``channel``."""
+    category = get(code)
+    return bool(category and channel in category.channels)
+
+
 def is_sensitive(code: str | None) -> bool:
     category = get(code)
     return bool(category and category.sensitive)
@@ -131,6 +143,11 @@ def problems() -> list[str]:
         owners.setdefault(category.code, label)
         if not (category.name or "").strip():
             found.append(f"{where}: the name is missing.")
+        if not category.channels:
+            found.append(f"{where}: declare the channels it is sent on.")
+        for channel in category.channels:
+            if channel not in channels:
+                found.append(f"{where}: unknown channel '{channel}'.")
         seen_channels = set()
         for template in category.templates:
             if template.channel not in channels:

@@ -180,10 +180,24 @@ def test_a_person_can_mute_a_category_but_not_a_mandatory_one(user, mailbox):
     matrix = {(row["category"], row["channel"]): row for row in selectors.preference_matrix(user)}
     assert matrix[("GENERIC", EMAIL)]["enabled"] is False
     assert matrix[("GENERIC", SMS)]["enabled"] is True
-    assert matrix[("PASSWORD_CHANGED", EMAIL)]["mandatory"] is True
 
     services.set_preference(user=user, category="GENERIC", channel=EMAIL, enabled=True)
     assert selectors.wants(user, "GENERIC", EMAIL)
+
+
+def test_the_preferences_offer_only_real_choices(user):
+    """No switch for a notice that always goes out, nor for a channel a category never uses."""
+    pairs = {(row["category"], row["channel"]) for row in selectors.preference_matrix(user)}
+    assert ("ERROR_DIGEST", EMAIL) in pairs
+    assert ("ERROR_DIGEST", SMS) not in pairs and ("ERROR_DIGEST", INAPP) not in pairs
+    assert not {category for category, _ in pairs} & {
+        category.code for category in catalogue.categories() if category.mandatory
+    }
+    assert all(channel in catalogue.get(category).channels for category, channel in pairs)
+
+    with pytest.raises(ValidationError) as excinfo:
+        services.set_preference(user=user, category="ERROR_DIGEST", channel=SMS, enabled=False)
+    assert excinfo.value.code == 9164
 
 
 def test_failed_messages_are_retried_within_the_horizon(user, mailbox):

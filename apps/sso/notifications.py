@@ -12,6 +12,7 @@ CATEGORIES = [
         code=SSO_SYSTEM_CONNECTED,
         name="New system connected",
         description="Tells you when an external system is first signed in to with your account.",
+        channels=("INAPP", "EMAIL"),
         mandatory=True,
     ),
 ]

@@ -34,7 +34,7 @@ def test_my_feed_my_count_and_mark_read(gql, user, make_user):
 
 def test_preferences(gql, user):
     matrix = gql(
-        "query { getMyNotificationPreferences { dataList { category channel enabled mandatory } } }",
+        "query { getMyNotificationPreferences { dataList { category channel enabled } } }",
         user=user,
     )
     assert all(row["enabled"] for row in matrix["dataList"])

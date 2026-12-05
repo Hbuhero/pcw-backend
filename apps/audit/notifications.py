@@ -9,5 +9,6 @@ CATEGORIES = [
         code=ERROR_DIGEST,
         name="Daily error report",
         description="A morning summary of the requests that failed unexpectedly the day before.",
+        channels=("EMAIL",),
     ),
 ]

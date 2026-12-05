@@ -13,6 +13,7 @@ CATEGORIES = [
         code=PASSWORD_RESET,
         name="Password reset link",
         description="The link you asked for to choose a new password.",
+        channels=("EMAIL",),
         mandatory=True,
         sensitive=True,
     ),
@@ -20,6 +21,7 @@ CATEGORIES = [
         code=PASSWORD_CHANGED,
         name="Password changed",
         description="Confirms that your password was changed, so you notice if it was not you.",
+        channels=("EMAIL",),
         mandatory=True,
         templates=[
             Template(
@@ -32,6 +34,7 @@ CATEGORIES = [
         code=ACCOUNT_INVITE,
         name="Account invitation",
         description="The link to activate an account an administrator created for you.",
+        channels=("EMAIL",),
         mandatory=True,
         sensitive=True,
     ),
@@ -39,12 +42,14 @@ CATEGORIES = [
         code=NEW_DEVICE_LOGIN,
         name="Sign-in from a new device",
         description="Tells you when your account is signed in to from a device not seen before.",
+        channels=("EMAIL",),
         mandatory=True,
     ),
     Category(
         code=MFA_CHANGED,
         name="Two-factor authentication changed",
         description="Tells you when two-factor authentication is turned on, off, or reset.",
+        channels=("EMAIL",),
         mandatory=True,
     ),
 ]

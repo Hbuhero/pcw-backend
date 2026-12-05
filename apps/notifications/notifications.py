@@ -9,5 +9,6 @@ CATEGORIES = [
         code=GENERIC,
         name="General message",
         description="A message with no more specific category, including gateway test messages.",
+        channels=("INAPP", "EMAIL", "SMS"),
     ),
 ]

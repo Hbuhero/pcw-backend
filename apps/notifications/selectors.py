@@ -101,23 +101,31 @@ def wants(user, category: str, channel: str) -> bool:
 
 
 def preference_matrix(user) -> list[dict]:
-    """Every category × channel with the person's current choice (for the
-    preferences screen)."""
+    """The choices the person can actually make, with their current answer (for
+    the preferences screen).
+
+    Only optional categories, and only on the channels each is sent on:
+    mandatory notices go out regardless, and a switch for a channel a category
+    never uses would change nothing.
+    """
     stored = {
         (pref.category, pref.channel): pref.enabled
         for pref in NotificationPreference.objects.filter(user=user)
     }
     rows = []
     for category in sorted(catalogue.categories(), key=lambda item: item.name):
+        if category.mandatory:
+            continue
         for channel in NotificationChannelChoices.values():
+            if channel not in category.channels:
+                continue
             rows.append(
                 {
                     "category": category.code,
                     "name": category.name,
                     "description": category.description,
                     "channel": channel,
-                    "mandatory": category.mandatory,
-                    "enabled": True if category.mandatory else stored.get((category.code, channel), True),
+                    "enabled": stored.get((category.code, channel), True),
                 }
             )
     return rows

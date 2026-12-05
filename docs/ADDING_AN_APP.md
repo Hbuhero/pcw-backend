@@ -43,7 +43,7 @@ The generator inserts one line at each of these markers (never edit them away):
 
 | File | When | Shape |
 |------|------|-------|
-| `notifications.py` | The app sends messages | `CATEGORIES = [Category(code, name, description, templates=[Template("EMAIL", subject, body)], mandatory=False, sensitive=False)]`. Send with `notification_services.queue(...)` (Celery, on commit) or `send_now(...)`. Deep links come from `notifications.routes` helpers, never hand-built |
+| `notifications.py` | The app sends messages | `CATEGORIES = [Category(code, name, description, channels=("INAPP", "EMAIL"), templates=[Template("EMAIL", subject, body)], mandatory=False, sensitive=False)]`; `channels` lists every channel you send it on (the preferences screen offers exactly those). Send with `notification_services.queue(...)` (Celery, on commit) or `send_now(...)`. Deep links come from `notifications.routes` helpers, never hand-built |
 | `settings_catalogue.py` | Administrators should tune a rule at runtime | `SETTINGS = [SettingSpec(key, group, name, description, type, default, minimum, maximum, choices, public)]`; read with `policy("KEY", default)` |
 | `schedule.py` | Periodic work | `BEAT_SCHEDULE = {"<label>-<what>": {"task": "<label>.<task>", "schedule": crontab(...)}}`. Keys are global — prefix with the app label |
 | `tasks.py` | Celery tasks | `@shared_task(name="<label>.<task>")`; call a service, return something loggable |

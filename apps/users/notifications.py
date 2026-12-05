@@ -11,6 +11,7 @@ CATEGORIES = [
         code=OTP_VERIFICATION,
         name="Verification code",
         description="A one-time code that proves you control an e-mail address or phone number.",
+        channels=("EMAIL", "SMS"),
         mandatory=True,
         sensitive=True,
     ),
@@ -18,12 +19,14 @@ CATEGORIES = [
         code=WELCOME,
         name="Welcome",
         description="Sent once, when your account is verified and ready to use.",
+        channels=("EMAIL",),
         mandatory=True,
     ),
     Category(
         code=ACCOUNT_DELETED,
         name="Account deleted",
         description="Confirms that your account was deleted, and by whom.",
+        channels=("EMAIL",),
         mandatory=True,
         templates=[
             Template(

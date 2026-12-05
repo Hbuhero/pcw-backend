@@ -43,6 +43,7 @@ logger = logging.getLogger(__name__)
 CANNOT_RESEND = 9160
 MANDATORY_CATEGORY = 9161
 UNKNOWN_CATEGORY = 9162
+CHANNEL_NOT_USED = 9164
 UNKNOWN_PROVIDER = 9163
 REDACTED = "[redacted]"
 
@@ -359,6 +360,8 @@ def set_preference(*, user, category: str, channel, enabled: bool) -> Notificati
         raise ValidationError(
             "This notice protects your account and cannot be turned off.", code=MANDATORY_CATEGORY
         )
+    if not catalogue.sends_on(category, channel):
+        raise ValidationError("This notification is not sent on that channel.", code=CHANNEL_NOT_USED)
     preference, _ = NotificationPreference.objects.update_or_create(
         user=user, category=category, channel=channel, defaults={"enabled": bool(enabled)}
     )

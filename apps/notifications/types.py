@@ -190,5 +190,4 @@ class NotificationPreferenceType(graphene.ObjectType):
     name = graphene.String()
     description = graphene.String()
     channel = NotificationChannelEnum()
-    mandatory = graphene.Boolean()
     enabled = graphene.Boolean()
