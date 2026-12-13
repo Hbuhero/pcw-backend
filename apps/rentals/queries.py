@@ -48,6 +48,8 @@ def _rental_filters(filters: RentalFilterInput | None) -> Q:
         )
     if filters.status is not None:
         criteria &= Q(status=to_values(filters.status))
+    if filters.statuses:
+        criteria &= Q(status__in=[to_values(value) for value in filters.statuses])
     if filters.period_type is not None:
         criteria &= Q(period_type=to_values(filters.period_type))
     if filters.missing_price is not None:

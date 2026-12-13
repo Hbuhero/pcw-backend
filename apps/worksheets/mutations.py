@@ -16,6 +16,7 @@ from apps.worksheets import services
 from apps.worksheets.inputs import (
     AddWorksheetMachineInput,
     ClearWorksheetMonthInput,
+    ClearWorksheetOffHireRangeInput,
     LogWorksheetTripInput,
     MoveWorksheetSiteInput,
     RecordWorksheetBackOnHireInput,
@@ -180,6 +181,13 @@ DeleteWorksheetOffHire = _command(
     WorksheetRecordInput,
     lambda actor, i, sheet: services.delete_off_hire(actor=actor, **sheet, off_hire_uid=i.uid),
 )
+ClearWorksheetOffHireRange = _command(
+    "ClearWorksheetOffHireRange",
+    ClearWorksheetOffHireRangeInput,
+    lambda actor, i, sheet: services.clear_off_hire_range(
+        actor=actor, **sheet, item_uid=i.item_uid, date_from=i.date_from, date_to=i.date_to
+    ),
+)
 MoveWorksheetSite = _command(
     "MoveWorksheetSite",
     MoveWorksheetSiteInput,
@@ -255,6 +263,10 @@ class Mutation(graphene.ObjectType):
     )
     delete_worksheet_off_hire = DeleteWorksheetOffHire.Field(
         description="Delete an off-hire record." + PERMISSION_NOTE
+    )
+    clear_worksheet_off_hire_range = ClearWorksheetOffHireRange.Field(
+        description="Return a date span to on-hire by shortening or splitting off-hire records."
+        + PERMISSION_NOTE
     )
     move_worksheet_site = MoveWorksheetSite.Field(
         description="Record a machine moving site." + PERMISSION_NOTE

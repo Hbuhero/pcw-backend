@@ -1059,6 +1059,7 @@ input RentalFilterInput {
   equipmentUid: UUID
   search: String
   status: RentalStatusChoices
+  statuses: [RentalStatusChoices!]
   periodType: RentalPeriodChoices
   dateFrom: Date
   dateTo: Date
@@ -2857,6 +2858,11 @@ type Mutation {
   """Delete an off-hire record. permissions=['can_write_workdays']"""
   deleteWorksheetOffHire(input: WorksheetRecordInput!): WorksheetRevisionResponse
 
+  """
+  Return a date span to on-hire by shortening or splitting off-hire records. permissions=['can_write_workdays']
+  """
+  clearWorksheetOffHireRange(input: ClearWorksheetOffHireRangeInput!): WorksheetRevisionResponse
+
   """Record a machine moving site. permissions=['can_write_workdays']"""
   moveWorksheetSite(input: MoveWorksheetSiteInput!): WorksheetRevisionResponse
 
@@ -3370,6 +3376,16 @@ input LogWorksheetTripInput {
   pricePerTrip: Decimal!
   origin: String!
   destination: String!
+}
+
+input ClearWorksheetOffHireRangeInput {
+  rentalUid: UUID!
+
+  """The revision the editor loaded; a mismatch is refused (10600)."""
+  expectedRevision: Int
+  itemUid: UUID!
+  dateFrom: Date!
+  dateTo: Date!
 }
 
 input ClearWorksheetMonthInput {

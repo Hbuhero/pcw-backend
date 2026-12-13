@@ -573,6 +573,69 @@ def delete_off_hire(
     return sheet
 
 
+def clear_off_hire_range(
+    *,
+    actor: AbstractBaseUser,
+    rental_uid: UUID,
+    expected_revision: int | None,
+    item_uid: UUID,
+    date_from: date,
+    date_to: date,
+) -> Worksheet:
+    """Return a date span to on-hire by shortening or splitting the overlapping off-hire records.
+
+    Every day in the span must already be off hire; a mismatch is refused (10604) so a
+    stray click on a working day cannot quietly erase a neighbouring off-hire record.
+    """
+    require_permission(actor=actor, permission=MANAGE_WORKDAYS)
+    if type(date_from) is not date or type(date_to) is not date:
+        raise ValidationError("Choose valid dates.")
+    if date_to < date_from:
+        raise ValidationError("The end date must be on or after the start date.")
+    with _editing(actor=actor, rental_uid=rental_uid, expected_revision=expected_revision) as (rental, sheet):
+        item = _line(rental, item_uid)
+        overlapping = list(
+            OffHire.objects.select_for_update()
+            .filter(rental_item=item, start_date__lte=date_to)
+            .filter(Q(end_date__isnull=True) | Q(end_date__gte=date_from))
+            .order_by("start_date")
+        )
+        # Every day in the span must be covered by some off-hire record.
+        cursor = date_from
+        for row in overlapping:
+            if row.start_date > cursor:
+                break
+            # The next uncovered day is the day after this record ends (or past the span if open).
+            cursor = (row.end_date + timedelta(days=1)) if row.end_date else date_to + timedelta(days=1)
+            if cursor > date_to:
+                break
+        if cursor <= date_to:
+            raise ValidationError(
+                f"{cursor:%d %b %Y} is not off hire; choose a span that is entirely off hire.",
+                code=10604,
+            )
+        for row in overlapping:
+            starts_inside = row.start_date >= date_from
+            ends_inside = row.end_date is not None and row.end_date <= date_to
+            if starts_inside and ends_inside:
+                row.delete()
+                continue
+            if not starts_inside and not ends_inside:
+                tail_start = date_to + timedelta(days=1)
+                tail_end = row.end_date
+                row.end_date = date_from - timedelta(days=1)
+                row.save(update_fields=["end_date", "updated_at"])
+                OffHire.objects.create(rental_item=item, start_date=tail_start, end_date=tail_end)
+                continue
+            if starts_inside:
+                row.start_date = date_to + timedelta(days=1)
+                row.save(update_fields=["start_date", "updated_at"])
+            else:
+                row.end_date = date_from - timedelta(days=1)
+                row.save(update_fields=["end_date", "updated_at"])
+    return sheet
+
+
 def move_site(
     *,
     actor: AbstractBaseUser,

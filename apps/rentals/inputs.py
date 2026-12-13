@@ -33,6 +33,7 @@ class RentalFilterInput(graphene.InputObjectType):
     equipment_uid = graphene.UUID()
     search = graphene.String()
     status = RentalStatusEnum()
+    statuses = graphene.List(graphene.NonNull(RentalStatusEnum))
     period_type = RentalPeriodEnum()
     date_from = graphene.Date()
     date_to = graphene.Date()

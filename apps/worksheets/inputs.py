@@ -97,6 +97,12 @@ class WorksheetRecordInput(_SheetCommand, graphene.InputObjectType):
     uid = graphene.UUID(required=True)
 
 
+class ClearWorksheetOffHireRangeInput(_SheetCommand, graphene.InputObjectType):
+    item_uid = graphene.UUID(required=True)
+    date_from = graphene.Date(required=True)
+    date_to = graphene.Date(required=True)
+
+
 class MoveWorksheetSiteInput(_SheetCommand, graphene.InputObjectType):
     item_uid = graphene.UUID(required=True)
     equipment_uid = graphene.UUID(required=True)
