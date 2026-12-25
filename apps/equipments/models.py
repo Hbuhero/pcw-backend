@@ -11,6 +11,7 @@ from apps.equipments.enums import EquipmentAvailabilityStatusChoices
 class Equipment(BaseModel):
     code = models.CharField(max_length=60)
     name = models.CharField(max_length=200)
+    model = models.CharField(max_length=120, blank=True, default="")
     description = models.TextField(blank=True)
 
     availability_status = models.CharField(

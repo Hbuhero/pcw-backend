@@ -85,6 +85,7 @@ def create_equipment(
     actor: AbstractBaseUser,
     code: str,
     name: str,
+    model: str,
     description: str | None = "",
     daily_rate: Decimal | None = None,
     currency: str | None = None,
@@ -98,11 +99,18 @@ def create_equipment(
     if len(name) > 200:
         raise ValidationError("Equipment name must be 1 to 200 characters.")
 
+    if not model or not model.strip():
+        raise ValidationError("Model must be nonblank.")
+
+    if len(model.strip()) > 120:
+        raise ValidationError("Equipment model must be 1 to 120 characters.")
+
     _unique_equipment_code(code)
 
     row = Equipment(
         code=(code or "").strip(),
         name=(name or "").strip(),
+        model=(model or "").strip(),
         description=(description or "").strip(),
         created_by=actor,
     )
@@ -127,6 +135,7 @@ def update_equipment(
     uid: str,
     code: str | None = None,
     name: str | None = None,
+    model: str | None = None,
     description: str | None = None,
     active: bool | None = None,
     daily_rate: Decimal | None = None,
@@ -152,6 +161,11 @@ def update_equipment(
             if len(name.strip()) > 200:
                 raise ValidationError("Equipment name must be 1 to 200 characters.")
             row.name = name
+
+        if model is not None:
+            if not model.strip() or len(model.strip()) > 120:
+                raise ValidationError("Equipment model must be 1 to 120 characters.")
+            row.model = model.strip()
 
         if description is not None:
             row.description = description.strip()

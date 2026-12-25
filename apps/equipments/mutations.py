@@ -26,15 +26,16 @@ class CreateUpdateEquipment(graphene.Mutation):
         if "uid" in input and not Utils.empty_and_null_checker(input, ["uid"]):
             return Response.build_response(code=9005, info=info)
         if input.uid is None:
-            if not Utils.empty_and_null_checker(input, ["code", "name"]):
+            if not Utils.empty_and_null_checker(input, ["code", "name", "model"]):
                 return Response.build_response(code=9005, info=info)
-            if not input.code.strip() or not input.name.strip():
+            if not input.code.strip() or not input.name.strip() or not input.model.strip():
                 return Response.build_response(code=9005, info=info)
 
             row = services.create_equipment(
                 actor=actor,
                 code=input.code,
                 name=input.name,
+                model=input.model,
                 description=input.description,
                 daily_rate=input.daily_rate,
                 currency=input.currency,
@@ -45,6 +46,7 @@ class CreateUpdateEquipment(graphene.Mutation):
                 uid=input.uid,
                 code=input.code,
                 name=input.name,
+                model=input.model,
                 description=input.description,
                 active=input.active,
                 daily_rate=input.daily_rate,

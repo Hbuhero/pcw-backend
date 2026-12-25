@@ -31,6 +31,7 @@ def equipment(admin, clock):
         actor=admin,
         code="EX-AVAIL",
         name="Availability Excavator",
+        model="CAT 320",
         daily_rate=Decimal("200"),
         currency="USD",
     )
