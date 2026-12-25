@@ -63,8 +63,8 @@ class DayMark(BaseModel):
 class ExtraHours(BaseModel):
     """A line's hours billed by the hour on a day: on top of a day mark, or the day's only work.
 
-    Priced at the line's hourly price unless the day has its own: ``hour_price`` per hour,
-    or ``day_price`` as one flat charge.
+    Priced at the line's hourly price unless the day has its own ``hour_price``. ``day_price`` is a
+    flat charge kept on older days so they still bill what was recorded; nothing sets it any more.
     """
 
     rental_item = models.ForeignKey(

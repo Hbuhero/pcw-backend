@@ -380,7 +380,9 @@ type WorksheetExtraHoursType {
   workDate: Date!
   hours: Decimal!
 
-  """Flat charge for the day's hours."""
+  """
+  Flat charge on a day recorded before hours were priced per hour only; bills instead of any hourly price.
+  """
   dayPrice: Decimal
 
   """This day's own price per hour."""
@@ -3146,12 +3148,7 @@ input SetWorksheetExtraHoursDayInput {
   workDate: Date!
   hours: Decimal!
 
-  """Flat charge for the day's hours. Send this or hour_price, not both."""
-  dayPrice: Decimal
-
-  """
-  Price per hour for this day only; omit both prices to use the line's hourly price.
-  """
+  """Price per hour for this day only; omit to use the line's hourly price."""
   hourPrice: Decimal
 }
 

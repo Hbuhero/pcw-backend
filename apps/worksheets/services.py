@@ -325,28 +325,25 @@ def set_extra_hours_day(
     item_uid: UUID,
     work_date: date,
     hours: Decimal,
-    day_price: Decimal | None = None,
     hour_price: Decimal | None = None,
 ) -> Worksheet:
-    """Set a day's hours and, optionally, that day's own price: per hour or one flat charge."""
+    """Set a day's hours, at the line's price per hour or at that day's own ``hour_price``.
+
+    Saving here replaces a flat charge recorded before days were priced per hour only.
+    """
     require_permission(actor=actor, permission=MANAGE_WORKDAYS)
-    if day_price is not None and hour_price is not None:
-        raise ValidationError("Set a price per hour or a flat charge for the day, not both.")
     hours = _hours(hours, minimum=Decimal("0.5"), maximum=Decimal(16), label="hours")
     with _editing(actor=actor, rental_uid=rental_uid, expected_revision=expected_revision) as (rental, sheet):
         item = _line(rental, item_uid)
         _require_extra_allowed(rental, item, work_date)
-        decimal_places = item.currency.decimal_places
-        if day_price is not None:
-            day_price = validate_rate_amount(day_price, decimal_places=decimal_places, label="Flat charge")
         if hour_price is not None:
             hour_price = validate_rate_amount(
-                hour_price, decimal_places=decimal_places, label="Price per hour"
+                hour_price, decimal_places=item.currency.decimal_places, label="Price per hour"
             )
         row = ExtraHours.objects.filter(rental_item=item, work_date=work_date).first() or ExtraHours(
             rental_item=item, work_date=work_date
         )
-        row.hours, row.day_price, row.hour_price = hours, day_price, hour_price
+        row.hours, row.day_price, row.hour_price = hours, None, hour_price
         row.save()
     return sheet
 
