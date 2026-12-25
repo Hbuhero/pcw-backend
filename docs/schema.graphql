@@ -17,15 +17,6 @@ type Query {
   getBreakdown(uid: UUID!): BreakdownResponse
   getBreakdownPageable(searchDto: SearchDataDto!, filters: BreakdownFilterInput): BreakdownPageResponse
   getBreakdownSummary(filters: BreakdownFilterInput): BreakdownSummaryResponse
-  getWorkEntry(uid: UUID!): WorkEntryResponse
-  getWorkEntryPageable(searchDto: SearchDataDto!, filters: WorkFilterInput): WorkEntryPageResponse
-  getWorkEntryExportPageable(searchDto: SearchDataDto!, filters: WorkFilterInput): WorkEntryPageResponse
-  getWorkDay(uid: UUID!): WorkDayResponse
-  getWorkDayPageable(searchDto: SearchDataDto!, filters: WorkFilterInput): WorkDayPageResponse
-  getInterruptedWorkDayPageable(itemUid: UUID!, searchDto: SearchDataDto!): WorkDayPageResponse
-  getMissingWorkLogPageable(workDate: Date!, searchDto: SearchDataDto!, filters: WorkFilterInput, includeLogged: Boolean = false): MissingWorkLogTypePageResponse
-  getDailyWorkSummary(workDate: Date!, rentalUid: UUID, filters: WorkFilterInput): DailyWorkSummaryResponse
-  getWorkTotals(rentalUid: UUID, itemUid: UUID, dateFrom: Date, dateTo: Date): WorkTotalsResponse
   getRental(uid: UUID!): RentalResponse
   getRentalPageable(filters: RentalFilterInput, searchDto: SearchDataDto!): RentalPageResponse
   getRentalItem(uid: UUID!): RentalItemResponse
@@ -855,7 +846,6 @@ type BreakdownType {
   equipmentUid: UUID
   equipmentCode: String
   equipmentName: String
-  workDayUid: UUID
   workDate: Date
   rentalUid: UUID
   rentalReference: String
@@ -900,201 +890,6 @@ type BreakdownSummaryType {
 
   """Open breakdowns that interrupted a work day."""
   interruptingWork: Int
-}
-
-type WorkEntryResponse {
-  status: Boolean
-  code: Int
-  message: String
-  data: WorkEntryType
-  dataList: [WorkEntryType]
-}
-
-type WorkEntryType {
-  uid: UUID!
-  createdAt: DateTime!
-  updatedAt: DateTime
-  kind: WorkdaysWorkEntryKindChoices!
-  workDate: Date!
-  dayMinutes: Int!
-  nightMinutes: Int!
-  extensionMinutes: Int!
-  notes: String!
-  correctionReason: String!
-  voidedAt: DateTime
-  voidReason: String!
-  workDayUid: UUID
-
-  """The day these hours count toward; later than workDate for a resume."""
-  dayDate: Date
-  rentalUid: UUID
-  rentalReference: String
-  rentalTitle: String
-  customerName: String
-  itemUid: UUID
-  itemEquipmentCode: String
-  itemEquipmentName: String
-  itemEquipmentUid: UUID
-  expectedDayMinutes: Int
-  expectedNightMinutes: Int
-  expectedExtensionMinutes: Int
-
-  """The breakdown that interrupted this entry's day, if any."""
-  breakdownUid: UUID
-
-  """The day's expected normal hours are all logged."""
-  dayComplete: Boolean
-  equipmentUid: UUID
-  equipmentCode: String
-  equipmentName: String
-  substitute: Boolean
-  operatorUid: UUID
-  operatorName: String
-  totalMinutes: Int
-  correctionActor: String
-}
-
-"""An enumeration."""
-enum WorkdaysWorkEntryKindChoices {
-  """Normal"""
-  NORMAL
-
-  """Resume"""
-  RESUME
-}
-
-type WorkEntryPageResponse {
-  status: Boolean
-  code: Int
-  message: String
-  content: [WorkEntryType]
-  page: PageObject
-}
-
-input WorkFilterInput {
-  uid: UUID
-  workDate: Date
-  dateFrom: Date
-  dateTo: Date
-  rentalUid: UUID
-  itemUid: UUID
-  workDayUid: UUID
-  equipmentUid: UUID
-  operatorUid: UUID
-  kind: String
-  search: String
-  includeVoided: Boolean = false
-}
-
-type WorkDayResponse {
-  status: Boolean
-  code: Int
-  message: String
-  data: WorkDayType
-  dataList: [WorkDayType]
-}
-
-type WorkDayType {
-  uid: UUID!
-  createdAt: DateTime!
-  updatedAt: DateTime
-  workDate: Date!
-  expectedDayMinutes: Int!
-  expectedNightMinutes: Int!
-  expectedExtensionMinutes: Int!
-  notes: String!
-  rentalUid: UUID
-  rentalReference: String
-  rentalTitle: String
-  itemUid: UUID
-  equipmentCode: String
-  equipmentName: String
-  loggedDayMinutes: Int
-  loggedNightMinutes: Int
-  loggedExtensionMinutes: Int
-
-  """Expected day-shift minutes not yet logged."""
-  remainingDayMinutes: Int
-
-  """Expected night-shift minutes not yet logged."""
-  remainingNightMinutes: Int
-
-  """0.5 per shift under 5h, 1 per shift of 5h–8h."""
-  dayUnits: Decimal
-
-  """A breakdown interrupted this day; resume entries can finish it."""
-  interrupted: Boolean
-}
-
-type WorkDayPageResponse {
-  status: Boolean
-  code: Int
-  message: String
-  content: [WorkDayType]
-  page: PageObject
-}
-
-type MissingWorkLogTypePageResponse {
-  status: Boolean
-  code: Int
-  message: String
-  content: [MissingWorkLogType]
-  page: PageObject
-}
-
-type MissingWorkLogType {
-  itemUid: UUID
-
-  """LOGGED, DOWN (every machine down all day) or MISSING."""
-  logState: String
-  rentalUid: UUID
-  rentalReference: String
-  rentalTitle: String
-  customerName: String
-  itemEquipmentCode: String
-  itemEquipmentName: String
-  actualEquipmentUid: UUID
-  actualEquipmentCode: String
-  actualEquipmentName: String
-  hirePeriodUid: UUID
-}
-
-type DailyWorkSummaryResponse {
-  status: Boolean
-  code: Int
-  message: String
-  data: DailyWorkSummaryType
-  dataList: [DailyWorkSummaryType]
-}
-
-type DailyWorkSummaryType {
-  total: Int
-  missing: Int
-  down: Int
-  logged: Int
-  dayMinutes: Int
-  nightMinutes: Int
-  extensionMinutes: Int
-  operators: Int
-  workingEquipment: Int
-}
-
-type WorkTotalsResponse {
-  status: Boolean
-  code: Int
-  message: String
-  data: WorkTotalsType
-  dataList: [WorkTotalsType]
-}
-
-type WorkTotalsType {
-  days: Int
-  dayUnits: Decimal
-  extensionMinutes: Int
-
-  """Pooled extension: each 8h is a day, the remainder half or full."""
-  extensionDays: Decimal
-  totalUnits: Decimal
 }
 
 type RentalResponse {
@@ -2950,17 +2745,6 @@ type Mutation {
   """
   replaceBrokenEquipment(input: ReplaceBrokenEquipmentInput!): BreakdownResponse
 
-  """Record or correct hours. permissions=['can_write_workdays']"""
-  createUpdateWorkEntry(input: WorkEntryInput!): WorkEntryResponse
-
-  """
-  Report a day's expected hours, with or without work. permissions=['can_write_workdays']
-  """
-  saveWorkDay(input: WorkDayInput!): WorkDayResponse
-
-  """Void an entry. permissions=['can_write_workdays']"""
-  voidWorkEntry(input: VoidWorkEntryInput!): WorkEntryResponse
-
   """Create or update a rental. permissions=['can_manage_rentals']"""
   createUpdateRental(input: RentalInput!): RentalResponse
 
@@ -3475,27 +3259,6 @@ input ReportBreakdownInput {
   """A short name people recognise, e.g. 'EX-01 hydraulic leak'."""
   title: String!
   description: String!
-
-  """The work day this breakdown interrupted."""
-  workDayUid: UUID
-
-  """Record the interrupted day for this rental item in the same save."""
-  itemUid: UUID
-  operatorUid: UUID
-
-  """Normal day-shift minutes worked before the breakdown."""
-  dayMinutes: Int
-  nightMinutes: Int
-  extensionMinutes: Int
-
-  """The interrupted day's expected hours."""
-  expected: ExpectedHoursInput
-}
-
-input ExpectedHoursInput {
-  dayMinutes: Int!
-  nightMinutes: Int!
-  extensionMinutes: Int!
 }
 
 input ResolveBreakdownInput {
@@ -3521,37 +3284,6 @@ input ReplaceBrokenEquipmentInput {
 
   """First day the replacement works; may be the breakdown day."""
   fromDate: Date!
-  reason: String!
-}
-
-input WorkEntryInput {
-  uid: UUID
-  itemUid: UUID
-  workDate: Date
-  equipmentUid: UUID
-  operatorUid: UUID
-  dayMinutes: Int
-  nightMinutes: Int
-  extensionMinutes: Int
-
-  """The interrupted day this entry finishes."""
-  resumesWorkDayUid: UUID
-
-  """Sets the day's expected hours; not for resumes."""
-  expected: ExpectedHoursInput
-  notes: String
-  correctionReason: String
-}
-
-input WorkDayInput {
-  itemUid: UUID!
-  workDate: Date!
-  expected: ExpectedHoursInput!
-  notes: String
-}
-
-input VoidWorkEntryInput {
-  uid: UUID!
   reason: String!
 }
 

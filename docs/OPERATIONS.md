@@ -37,10 +37,10 @@ deferred. Rental completion returns a billing integration blocker.
 | Module | Main reads | Main writes |
 | --- | --- | --- |
 | Rentals | `getRental`, `getRentalPageable`, `getEquipmentAssignmentPageable`, `getRentalSummary`, `getRentalCompletionReview` | `createUpdateRental`, `extendRental`, `cancelRental`, `replaceRentalEquipment`, `endRentalReplacement`, `releaseRentalEquipment` |
-| Work Log | `getWorkEntry`, `getWorkEntryPageable`, `getPlannedWorkDay`, `getPlannedWorkDayPageable`, `getMissingWorkLogPageable`, `getDailyWorkSummary`, `getWorkEntryExportPageable` | `createUpdateWorkEntry`, `createUpdatePlannedWorkDay`, `completePlannedWorkDay`, `reopenPlannedWorkDay`, `voidWorkEntry` |
+| Work sheets | `getWorksheet` | See `apps/worksheets/mutations.py` |
 | Breakdowns | `getBreakdown`, `getBreakdownPageable`, `getBreakdownSummary`, `getEligibleBreakdownPageable`, `getRepairUpdate`, `getRepairUpdatePageable`, `getBreakdownAssignmentPageable` | `recordRepairUpdate`, `markRepairCompleted`, `markEquipmentReady`, `reopenBreakdown`, `correctBreakdown` |
 | Maintenance | `getMaintenanceTask`, `getMaintenanceTaskPageable`, `getMaintenanceSummary`, `getMaintenanceHistoryPageable`, `getMaintenanceAssigneePageable` | `createUpdateMaintenanceTask`, `startMaintenance`, `completeMaintenance`, `cancelMaintenance` |
-| Dashboard | `getDashboardSummary`, `getDashboardActiveRentalPageable`, `getDashboardRecentWorkPageable`, `getDashboardAttentionPageable` | None |
+| Dashboard | `getDashboardSummary`, `getDashboardActiveRentalPageable`, `getDashboardRecentWorkPageable`, `getDashboardUnmarkedLinePageable`, `getDashboardAttentionPageable` | None |
 
 See [schema.graphql](schema.graphql) for complete input contracts and result
 fields. Lists use the existing `searchDto` and `Page` envelope. Commands and single
@@ -78,11 +78,9 @@ that graph.
 Before deployment, reconcile any existing customer, equipment, operator or rental
 tables with their initial migration records. Apply the migrations using the
 deployment's normal procedure, then run `manage.py seed` to synchronize the
-permission catalogue and reference categories. The workdays seed adds Half day,
-Full day and Day + night without deriving prices or completion thresholds.
+permission catalogue and reference categories.
 
-Work Log uses `can_view_workdays`, `can_write_workdays` and
-`can_export_workdays`. Breakdowns use `can_view_breakdowns` and
+Work sheets use `can_view_workdays` and `can_write_workdays`. Breakdowns use `can_view_breakdowns` and
 `can_write_breakdowns`. Maintenance uses `can_view_maintenance` and
 `can_manage_maintenance`. Rental replacements retain
 `can_replace_rental_equipment`. Dashboard panels respect the owning module's

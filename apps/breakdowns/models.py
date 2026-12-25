@@ -1,4 +1,4 @@
-"""An equipment failure, its downtime and its repair; optionally the work day it interrupted."""
+"""An equipment failure, its downtime and its repair."""
 
 from django.db import models
 from django.db.models import F, Q
@@ -12,6 +12,8 @@ class Breakdown(BaseModel):
         max_length=160, help_text="A short name people recognise, e.g. 'EX-01 hydraulic leak'."
     )
     equipment = models.ForeignKey("equipments.Equipment", on_delete=models.PROTECT, related_name="breakdowns")
+    # Written by the retired work log only; it still tells older breakdowns their rental.
+    # The availability redesign replaces it with the rental line.
     work_day = models.ForeignKey(
         "workdays.WorkDay", on_delete=models.PROTECT, null=True, blank=True, related_name="breakdowns"
     )

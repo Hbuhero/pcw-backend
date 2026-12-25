@@ -1,7 +1,5 @@
 import graphene
 
-from apps.workdays.inputs import ExpectedHoursInput
-
 
 class BreakdownFilterInput(graphene.InputObjectType):
     rental_uid = graphene.UUID()
@@ -19,13 +17,6 @@ class ReportBreakdownInput(graphene.InputObjectType):
         required=True, description="A short name people recognise, e.g. 'EX-01 hydraulic leak'."
     )
     description = graphene.String(required=True)
-    work_day_uid = graphene.UUID(description="The work day this breakdown interrupted.")
-    item_uid = graphene.UUID(description="Record the interrupted day for this rental item in the same save.")
-    operator_uid = graphene.UUID()
-    day_minutes = graphene.Int(description="Normal day-shift minutes worked before the breakdown.")
-    night_minutes = graphene.Int()
-    extension_minutes = graphene.Int()
-    expected = ExpectedHoursInput(description="The interrupted day's expected hours.")
 
 
 class ResolveBreakdownInput(graphene.InputObjectType):

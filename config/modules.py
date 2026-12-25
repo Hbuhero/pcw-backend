@@ -33,7 +33,6 @@ PROJECT_MODULES = (
     "apps.operators",
     "apps.business_settings",
     "apps.rentals",
-    "apps.workdays",
     "apps.breakdowns",
     "apps.maintenance",
     "apps.dashboard",

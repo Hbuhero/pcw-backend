@@ -16,27 +16,6 @@ from apps.core.utils import Utils
 from apps.rentals.permissions import MANAGE_RENTALS
 
 
-def _day_work(input) -> dict | None:
-    """The interrupted day's hours, when the work log screen records them with the breakdown."""
-    if input.item_uid is None:
-        return None
-    expected = input.expected
-    return {
-        "item_uid": input.item_uid,
-        "operator_uid": input.operator_uid,
-        "day_minutes": input.day_minutes or 0,
-        "night_minutes": input.night_minutes or 0,
-        "extension_minutes": input.extension_minutes or 0,
-        "expected": None
-        if expected is None
-        else {
-            "day": expected.day_minutes,
-            "night": expected.night_minutes,
-            "extension": expected.extension_minutes,
-        },
-    }
-
-
 class ReportBreakdown(graphene.Mutation):
     class Arguments:
         input = ReportBreakdownInput(required=True)
@@ -55,8 +34,6 @@ class ReportBreakdown(graphene.Mutation):
             occurred_at=input.occurred_at,
             title=input.title,
             description=input.description,
-            work_day_uid=input.work_day_uid,
-            work=_day_work(input),
         )
         return Response.build_response(code=9001, info=info, data=row)
 

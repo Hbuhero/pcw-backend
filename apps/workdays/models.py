@@ -1,4 +1,4 @@
-"""One reported day per rental item, and the contributions that make up its hours."""
+"""Retired tables: one reported day per rental item, and the hours that made it up."""
 
 from django.db import models
 from django.db.models import F, Q
@@ -6,7 +6,8 @@ from django.db.models.functions import Mod
 from django.db.models.lookups import Exact
 
 from apps.core.models import BaseModel
-from apps.workdays.rules import SHIFT_MINUTES
+
+SHIFT_MINUTES = 480
 
 
 def _quarter_hours(*fields: str) -> Q:

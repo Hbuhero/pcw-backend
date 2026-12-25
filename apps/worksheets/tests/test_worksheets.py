@@ -260,3 +260,21 @@ def test_api_reads_and_saves(gql, sheet, month_start):
 def test_api_requires_work_log_permission(gql, user, sheet, month_start):
     variables = {"rentalUid": str(sheet["rental"].uid), "from": str(month_start), "to": str(month_start)}
     assert gql(GET_SHEET, variables, user=user)["code"] != 9001
+
+
+def test_roles_keep_their_work_log_access(make_role, catalogue):
+    """The codes outlived the app that first declared them; only the unused export went."""
+    from apps.rbac.models import Permission, PermissionGroup
+
+    role = make_role("Clerk", ["can_view_workdays", "can_write_workdays"])
+    # As the database looks before the first seed after the move.
+    PermissionGroup.objects.filter(name="Work Log").update(app_label="workdays")
+    export = Permission.objects.create(
+        code="can_export_workdays", name="Export", group=PermissionGroup.objects.get(name="Work Log")
+    )
+    catalogue.sync_catalogue()
+
+    kept = role.role_permissions.values_list("permission__code", flat=True)
+    assert set(kept) == {"can_view_workdays", "can_write_workdays"}
+    assert PermissionGroup.objects.get(name="Work Log").app_label == "worksheets"
+    assert not Permission.objects.filter(pk=export.pk).exists()

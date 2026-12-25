@@ -253,30 +253,20 @@ Agreed-price immutability after invoice finalisation is currently a placeholder
 comment in the central price-update operation. Phase 13 must enforce it under
 the rental lock. See [rental implementation notes](../apps/rentals/README.md).
 
-### Work records and billing (`workdays`, `billing`; later-phase integration)
-Queries: `workDays`, `workDay`, `workShift`, `unfinishedShiftGroups` and
-`billingPreview`, `completionReview` (`can_view_workdays`). Mutations:
-`recordWorkDay`, `updateWorkDay`, `addWorkShift`, `updateWorkShift`,
-`moveWorkShift`, `voidWorkShift`, `closeShiftGroup` (`can_write_workdays`) and
-`confirmFieldOperatorPayment` (`can_confirm_field_operator_payment`). Work
-shifts retain the billed rental item and actual equipment assignment/operator
-for each contribution. DAY/NIGHT continuations point directly to one root group
-and share its expected-minute cap; only the aggregate is rounded. EXTENSION
-minutes pool per rental item across dates and equipment handovers. `billingPreview`
-will be a live, provisional calculation. The rental contract has no billing
-revision; finalisation must recalculate authoritative inputs under the rental
-lock. Workday closure and billing eligibility are not yet integrated with the
-new rental app. Its `getRentalCompletionReview` reports these missing
-integrations explicitly. Future field payment confirmations are informational
-only for `PAID_ON_SITE` and must not create cash movements.
+### Work sheets (`worksheets`)
+Query: `getWorksheet` (`can_view_workdays`). The sheet's mutations need
+`can_write_workdays`; those that change prices or machines also need
+`can_manage_rentals`. Every write takes `expectedRevision`. The dashboard's
+`getDashboardRecentWorkPageable` and `getDashboardUnmarkedLinePageable` list a
+day's marks and the lines on hire that have none. Billing is not implemented on
+the server yet. The earlier `workdays` operations are gone.
 
 ### Breakdowns and repairs (`breakdowns`)
 Queries: `breakdown`, `breakdownsPageable`, `repairRecordsPageable`
 (`can_view_breakdowns`). Mutations: `reportBreakdown`, `reportBreakdownOnWorkShift`,
 `correctBreakdown`, `recordRepair`, `correctRepairRecord`, `markRepairCompleted`,
 `markEquipmentReturnedToSite`, `markEquipmentReady` (`can_write_breakdowns`).
-Work-linked incident reporting also requires `can_write_workdays`, since it
-captures the affected contribution and interrupts its DAY/NIGHT root. A linked
+Reporting records the failure and its downtime, not hours. A linked
 `replaceRentalEquipment` records the replacement assignment on the incident;
 it can use another operator without changing the billed item's copied rate.
 Repair completion, physical return to site, equipment readiness, and equipment

@@ -4,8 +4,8 @@ Goal: `apps/worksheets` is the only work log. Rentals, breakdowns and the
 dashboard stop reading the old tables, the old API goes, then the tables go.
 Billing starts after this.
 
-Status: phases 0 and 1 done; phases 3 and 4 in progress; phase 2 moved to the
-availability redesign.
+Status: phases 0, 1, 3 and 4 done. Billing is next. Phase 2 moved to the
+availability redesign, and phase 5 waits for it.
 
 ---
 
@@ -200,20 +200,20 @@ See 3.3. Phase 5 waits for it, because breakdowns still point at the old tables.
 
 Deploy only once the phase 3 frontend is live, or its dashboard breaks.
 
-- [ ] Move the two permission declarations to `apps/worksheets/permissions.py`
+- [x] Move the two permission declarations to `apps/worksheets/permissions.py`
       (3.5), in the same commit that removes the old app: a code declared twice or
       not at all fails the build.
-- [ ] Remove `apps.workdays` from `config/modules.py`.
-- [ ] Delete its `queries`, `mutations`, `inputs`, `types`, `services`,
+- [x] Remove `apps.workdays` from `config/modules.py`.
+- [x] Delete its `queries`, `mutations`, `inputs`, `types`, `services`,
       `selectors`, `rules`, `permissions` and `status_codes.json`. Keep
       `models.py` until phase 5.
-- [ ] Remove the old-hours part of breakdown reporting (3.3).
-- [ ] `make schema`, `make validate-fe`; run `make seed` on every deployment.
-- [ ] Update `docs/API.md`, `docs/OPERATIONS.md` and the links to deleted files
+- [x] Remove the old-hours part of breakdown reporting (3.3).
+- [x] `make schema`, `make validate-fe`; run `make seed` on every deployment.
+- [x] Update `docs/API.md`, `docs/OPERATIONS.md` and the links to deleted files
       in `docs/RENTALS_ERD.md` and `docs/RENTALS_MODEL_REPORT.md`.
 
-**Done when** this finds nothing outside migrations, the shell, historical docs
-and the two permission codes:
+**Done when** this finds nothing outside the shell, migrations, the settings and
+layer entries, and the `Breakdown.work_day` link with its test:
 `grep -rnE "apps\.workdays|WorkDay|WorkEntry" apps config tests`
 
 ### Phase 5 — Drop the tables (irreversible)

@@ -2,7 +2,6 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import NotRequired, TypedDict
 from uuid import UUID
 
 from django.contrib.auth.models import AbstractBaseUser
@@ -22,8 +21,6 @@ from apps.equipments.models import Equipment, EquipmentUnavailability
 from apps.rentals.models import HirePeriod, Rental
 from apps.rentals.permissions import MANAGE_RENTALS
 from apps.rentals.services import end_hire_period, save_hire_period
-from apps.workdays import services as work_services
-from apps.workdays.models import WorkDay
 
 
 def _validate_past(value: datetime | None, label: str) -> datetime:
@@ -57,49 +54,6 @@ def _lock_breakdown(uid: UUID) -> Breakdown:
     )
 
 
-class BreakdownDayWork(TypedDict):
-    item_uid: UUID
-    operator_uid: NotRequired[UUID | None]
-    day_minutes: NotRequired[int]
-    night_minutes: NotRequired[int]
-    extension_minutes: NotRequired[int]
-    expected: NotRequired[dict[str, int] | None]
-
-
-def _record_interrupted_day(
-    *, actor: AbstractBaseUser, equipment: Equipment, occurred_at: datetime, work: BreakdownDayWork
-) -> WorkDay:
-    """The day the breakdown interrupts, with the hours worked before it; runs in the caller's transaction."""
-    work_date = timezone.localdate(occurred_at, timezone.get_default_timezone())
-    minutes = {key: work.get(key) or 0 for key in ("day_minutes", "night_minutes", "extension_minutes")}
-    expected = work.get("expected")
-    if any(minutes.values()):
-        if not work.get("operator_uid"):
-            raise ValidationError("Select the operator who worked before the breakdown.")
-        entry = work_services.create_work_entry(
-            actor=actor,
-            item_uid=work["item_uid"],
-            work_date=work_date,
-            equipment_uid=equipment.uid,
-            operator_uid=work["operator_uid"],
-            expected=expected,
-            **minutes,
-        )
-        return entry.work_day
-    existing = WorkDay.objects.filter(rental_item__uid=work["item_uid"], work_date=work_date).first()
-    if existing is not None and expected is None:
-        return existing
-    expected = expected or {"day": 480, "night": 0, "extension": 0}
-    return work_services.save_work_day(
-        actor=actor,
-        item_uid=work["item_uid"],
-        work_date=work_date,
-        expected_day_minutes=expected["day"],
-        expected_night_minutes=expected["night"],
-        expected_extension_minutes=expected["extension"],
-    )
-
-
 def _title(value: str | None) -> str:
     title = (value or "").strip()
     if not title:
@@ -116,14 +70,8 @@ def report_breakdown(
     occurred_at: datetime,
     title: str,
     description: str,
-    work_day_uid: UUID | None = None,
-    work: BreakdownDayWork | None = None,
 ) -> Breakdown:
-    """Record a failure and start its downtime; naming the work day marks that day as interrupted.
-
-    ``work`` records the interrupted day (and any hours worked before the failure) in the
-    same transaction, so a refused breakdown never leaves hours behind to be entered twice.
-    """
+    """Record a failure and start its downtime."""
     require_permission(actor=actor, permission=MANAGE)
     occurred_at = _validate_past(occurred_at, "The breakdown time")
     title = _title(title)
@@ -139,32 +87,11 @@ def report_breakdown(
             raise ValidationError(
                 f"Equipment {equipment.code} already has an open breakdown. Resolve it first."
             )
-        if work is not None:
-            work_day_uid = _record_interrupted_day(
-                actor=actor, equipment=equipment, occurred_at=occurred_at, work=work
-            ).uid
-        work_day = None
-        if work_day_uid is not None:
-            work_day = WorkDay.objects.select_related("rental_item").filter(uid=work_day_uid).first()
-            if work_day is None:
-                raise NotFoundError("Work day not found.")
-            Rental.objects.select_for_update().get(pk=work_day.rental_item.rental_id)
-            if timezone.localdate(occurred_at, timezone.get_default_timezone()) != work_day.work_date:
-                raise ValidationError("The breakdown must happen on the work day it interrupts.")
-            on_hire = HirePeriod.objects.filter(
-                rental_item=work_day.rental_item, equipment=equipment, start_date__lte=work_day.work_date
-            ).filter(Q(end_date__isnull=True) | Q(end_date__gte=work_day.work_date))
-            if not on_hire.exists():
-                raise ValidationError(
-                    f"Equipment {equipment.code} was not working for that item on that day."
-                )
-
         block = EquipmentUnavailability.objects.create(
             equipment=equipment, started_at=occurred_at, reason="Breakdown", notes=description.strip()
         )
         breakdown = Breakdown.objects.create(
             equipment=equipment,
-            work_day=work_day,
             occurred_at=occurred_at,
             title=title,
             description=description.strip(),

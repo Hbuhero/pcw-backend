@@ -122,7 +122,7 @@ PROJECT_APPS: list[str] = [
     "apps.operators",
     "apps.business_settings",
     "apps.rentals",
-    "apps.workdays",
+    "apps.workdays",  # retired: only its migrations and tables; see docs/WORKDAYS_REMOVAL_PLAN.md
     "apps.breakdowns",
     "apps.maintenance",
     "apps.dashboard",

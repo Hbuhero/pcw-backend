@@ -8,7 +8,6 @@ class BreakdownType(DjangoObjectType):
     equipment_uid = graphene.UUID()
     equipment_code = graphene.String()
     equipment_name = graphene.String()
-    work_day_uid = graphene.UUID()
     work_date = graphene.Date()
     rental_uid = graphene.UUID()
     rental_reference = graphene.String()
@@ -44,9 +43,6 @@ class BreakdownType(DjangoObjectType):
 
     def resolve_equipment_name(self, info):
         return self.equipment.name
-
-    def resolve_work_day_uid(self, info):
-        return self.work_day.uid if self.work_day_id else None
 
     def resolve_work_date(self, info):
         return self.work_day.work_date if self.work_day_id else None
