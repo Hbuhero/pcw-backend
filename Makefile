@@ -15,6 +15,8 @@ SETTINGS      ?= config.settings.development
 TEST_SETTINGS ?= config.settings.testing
 COMPOSE       ?= docker compose
 PORT          ?= 8000
+GITLAB_URL    ?= https://gitlab.com
+EXECUTOR      ?= shell
 
 export DJANGO_SETTINGS_MODULE ?= $(SETTINGS)
 
@@ -158,9 +160,37 @@ oidc-key: ## Print a fresh RSA private key for OIDC_RSA_PRIVATE_KEY (SSO provide
 	@$(PY) -c "from config.keys import ephemeral_rsa_key; print(ephemeral_rsa_key())"  # module:sso
 
 # ── Deployment (bare metal) ─────────────────────────────────────────────────
-.PHONY: deploy-check
+.PHONY: deploy-check runner
 
 ## Deployment
 deploy-check: ## Prove the production settings load and pass Django's deployment checks (needs a production .env)
 	DJANGO_SETTINGS_MODULE=config.settings.production $(PY) -c "import django; django.setup(); print('production settings OK')"
 	DJANGO_SETTINGS_MODULE=config.settings.production $(MANAGE) check --deploy --fail-level ERROR
+
+runner: ## Register a GitLab runner and clone the repo. Usage: make runner repo=<url> token=<tok> tag=<tag> folder_path=<dir>
+	@test -n "$(repo)" && test -n "$(token)" && test -n "$(tag)" && test -n "$(folder_path)" \
+	  || (echo "usage: make runner repo=<url> token=<tok> tag=<tag> folder_path=<dir> [GITLAB_URL=…] [EXECUTOR=shell|docker]"; exit 1)
+	@command -v gitlab-runner >/dev/null 2>&1 \
+	  || (echo "gitlab-runner is not installed — see https://docs.gitlab.com/runner/install/"; exit 1)
+	@command -v git >/dev/null 2>&1 || (echo "git is not installed"; exit 1)
+	mkdir -p "$(folder_path)/runner"
+	@repo_name=$$(basename "$(repo)" .git); \
+	 if [ -d "$(folder_path)/$$repo_name/.git" ]; then \
+	   echo "repo already cloned at $(folder_path)/$$repo_name — pulling"; \
+	   git -C "$(folder_path)/$$repo_name" pull --ff-only; \
+	 else \
+	   git clone "$(repo)" "$(folder_path)/$$repo_name"; \
+	 fi
+	gitlab-runner register \
+	  --non-interactive \
+	  --config "$(folder_path)/runner/config.toml" \
+	  --url "$(GITLAB_URL)" \
+	  --token "$(token)" \
+	  --executor "$(EXECUTOR)" \
+	  --tag-list "$(tag)" \
+	  --description "$(notdir $(patsubst %/,%,$(folder_path)))" \
+	  --run-untagged="false" \
+	  --locked="false"
+	@echo
+	@echo "Runner registered. Start it with:"
+	@echo "  gitlab-runner run --config $(folder_path)/runner/config.toml --working-directory $(folder_path)"
