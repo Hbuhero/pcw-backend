@@ -12,7 +12,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import NotRequired, TypedDict
+from typing import TypedDict
 from uuid import UUID
 
 from django.contrib.auth.models import AbstractBaseUser
@@ -53,7 +53,6 @@ class MarkChange(TypedDict):
     equipment_uid: UUID
     work_date: date
     mark: str | None
-    hours: NotRequired[Decimal | None]
 
 
 class ExtraHoursChange(TypedDict):
@@ -206,28 +205,21 @@ def _apply_mark(rental: Rental, item: RentalItem, change: MarkChange) -> None:
             existing.hard_delete()
         return
     if mark not in DayMarkChoices.values():
-        raise ValidationError("Choose full day, half day, breakdown or hourly work.")
+        raise ValidationError("Choose full day, half day or breakdown.")
     _within_rental(rental, day)
     if day < started:
         raise ValidationError(f"The machine starts on this line on {started:%d %b %Y}.")
     _require_on_hire(item, day)
 
-    hours = None
-    if mark == DayMarkChoices.HOURLY.value and change.get("hours") not in (None, ""):
-        hours = _hours(change["hours"], minimum=Decimal(0), maximum=Decimal(8), label="hours worked")
     if mark in BILLABLE_MARKS:
         # A line bills one machine a day: a new billable mark replaces another machine's.
         for other in DayMark.objects.filter(rental_item=item, work_date=day, mark__in=BILLABLE_MARKS).exclude(
             equipment_id=equipment_pk
         ):
             other.hard_delete()
-    if mark == DayMarkChoices.HOURLY.value:
-        # Hourly days are short days; they cannot also have hours above eight.
-        for extra in ExtraHours.objects.filter(rental_item=item, work_date=day):
-            extra.hard_delete()
 
     row = existing or DayMark(rental_item=item, equipment_id=equipment_pk, work_date=day)
-    row.mark, row.hours = mark, hours
+    row.mark = mark
     row.save()
 
 
@@ -236,8 +228,6 @@ def _require_extra_allowed(rental: Rental, item: RentalItem, day: date) -> None:
     _require_on_hire(item, day)
     if all(started > day for _, started in _units(item).values()):
         raise ValidationError("No machine worked this line yet on that day.")
-    if DayMark.objects.filter(rental_item=item, work_date=day, mark=DayMarkChoices.HOURLY.value).exists():
-        raise ValidationError("Extra hours are unavailable on an hourly day.")
 
 
 def _apply_extra_hours(rental: Rental, item: RentalItem, change: ExtraHoursChange) -> None:
@@ -247,7 +237,7 @@ def _apply_extra_hours(rental: Rental, item: RentalItem, change: ExtraHoursChang
         if existing is not None:
             existing.hard_delete()
         return
-    hours = _hours(change["hours"], minimum=Decimal("0.5"), maximum=Decimal(16), label="extra hours")
+    hours = _hours(change["hours"], minimum=Decimal("0.5"), maximum=Decimal(16), label="hours")
     _require_extra_allowed(rental, item, day)
     row = existing or ExtraHours(rental_item=item, work_date=day)
     row.hours = hours
@@ -335,22 +325,28 @@ def set_extra_hours_day(
     item_uid: UUID,
     work_date: date,
     hours: Decimal,
-    day_price: Decimal | None,
+    day_price: Decimal | None = None,
+    hour_price: Decimal | None = None,
 ) -> Worksheet:
-    """Set a day's extra hours and, optionally, one total charge for them."""
+    """Set a day's hours and, optionally, that day's own price: per hour or one flat charge."""
     require_permission(actor=actor, permission=MANAGE_WORKDAYS)
-    hours = _hours(hours, minimum=Decimal("0.5"), maximum=Decimal(16), label="extra hours")
+    if day_price is not None and hour_price is not None:
+        raise ValidationError("Set a price per hour or a flat charge for the day, not both.")
+    hours = _hours(hours, minimum=Decimal("0.5"), maximum=Decimal(16), label="hours")
     with _editing(actor=actor, rental_uid=rental_uid, expected_revision=expected_revision) as (rental, sheet):
         item = _line(rental, item_uid)
         _require_extra_allowed(rental, item, work_date)
+        decimal_places = item.currency.decimal_places
         if day_price is not None:
-            day_price = validate_rate_amount(
-                day_price, decimal_places=item.currency.decimal_places, label="Day charge"
+            day_price = validate_rate_amount(day_price, decimal_places=decimal_places, label="Flat charge")
+        if hour_price is not None:
+            hour_price = validate_rate_amount(
+                hour_price, decimal_places=decimal_places, label="Price per hour"
             )
         row = ExtraHours.objects.filter(rental_item=item, work_date=work_date).first() or ExtraHours(
             rental_item=item, work_date=work_date
         )
-        row.hours, row.day_price = hours, day_price
+        row.hours, row.day_price, row.hour_price = hours, day_price, hour_price
         row.save()
     return sheet
 
@@ -363,14 +359,14 @@ def set_extra_hour_rate(
     item_uid: UUID,
     rate: Decimal | None,
 ) -> Worksheet:
-    """A line's price per extra hour; none means the daily rate ÷ 8. Day charges still win."""
+    """A line's price per hour; none means the daily rate ÷ 8. A day's own price still wins."""
     require_permission(actor=actor, permission=MANAGE_WORKDAYS)
     require_permission(actor=actor, permission=MANAGE_RENTALS)
     with _editing(actor=actor, rental_uid=rental_uid, expected_revision=expected_revision) as (rental, sheet):
         item = _line(rental, item_uid)
         if rate is not None:
             rate = validate_rate_amount(
-                rate, decimal_places=item.currency.decimal_places, label="Extra-hour price"
+                rate, decimal_places=item.currency.decimal_places, label="Price per hour"
             )
         terms = LineTerms.objects.filter(rental_item=item).first() or LineTerms(rental_item=item)
         terms.extra_hour_rate = rate

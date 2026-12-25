@@ -20,7 +20,7 @@ SUMMARY = """query($day:Date!){ getDashboardSummary(workDate:$day){
   code data { activeRentals workingEquipment missingLogs } } }"""
 RECENT = """query($day:Date!,$searchDto:SearchDataDto!){
   getDashboardRecentWorkPageable(workDate:$day,searchDto:$searchDto){
-    code content { rentalUid rentalTitle equipmentCode mark hours extraHours } page { totalElements } } }"""
+    code content { rentalUid rentalTitle equipmentCode mark extraHours } page { totalElements } } }"""
 UNMARKED = """query($day:Date!,$searchDto:SearchDataDto!){
   getDashboardUnmarkedLinePageable(workDate:$day,searchDto:$searchDto){
     code content { itemUid rentalUid rentalTitle lineEquipmentName equipmentCode } page { totalElements } } }"""
@@ -70,10 +70,7 @@ def _midnight(day):
 
 def test_summary_and_panels_follow_the_sheet(gql, admin, lines, day):
     first = lines["EX-1"]
-    DayMark.objects.create(
-        rental_item=first, equipment=first.equipment, work_date=day, mark="HOURLY", hours=Decimal(4)
-    )
-    ExtraHours.objects.create(rental_item=lines["EX-2"], work_date=day, hours=Decimal(2))
+    DayMark.objects.create(rental_item=first, equipment=first.equipment, work_date=day, mark="FULL")
     variables = {"day": day.isoformat()}
 
     summary = gql(SUMMARY, variables, user=admin)["data"]
@@ -82,15 +79,21 @@ def test_summary_and_panels_follow_the_sheet(gql, admin, lines, day):
     recent = gql(RECENT, variables | PAGE, user=admin)
     assert recent["page"]["totalElements"] == 1
     row = recent["content"][0]
-    assert (row["equipmentCode"], row["mark"], Decimal(row["hours"])) == ("EX-1", "HOURLY", 4)
+    assert (row["equipmentCode"], row["mark"]) == ("EX-1", "FULL")
     assert row["rentalTitle"] == "CRJE · Quarry"
-    assert row["extraHours"] is None  # EX-2's extra hours belong to its own line
+    assert row["extraHours"] is None
 
     unmarked = gql(UNMARKED, variables | PAGE, user=admin)["content"]
     assert [entry["itemUid"] for entry in unmarked] == [str(lines["EX-2"].uid)]
 
     attention = gql(ATTENTION, variables | PAGE, user=admin)["content"]
-    assert attention == [{"label": "EX-2", "destination": f"/work-logs?rental={first.rental.uid}"}]
+    assert attention == [{"label": "EX-2", "destination": f"/work-logs/{first.rental.uid}"}]
+
+
+def test_a_day_worked_by_the_hour_is_filled_in_and_working(gql, admin, lines, day):
+    ExtraHours.objects.create(rental_item=lines["EX-2"], work_date=day, hours=Decimal(3))
+    summary = gql(SUMMARY, {"day": day.isoformat()}, user=admin)["data"]
+    assert summary == {"activeRentals": 1, "workingEquipment": 1, "missingLogs": 1}
 
 
 def test_a_breakdown_mark_is_filled_in_but_not_working(gql, admin, lines, day):

@@ -46,13 +46,22 @@ def linked_codes(operator):
 
 
 # ── create ───────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize(
-    "field", ["date_of_birth", "licence_number", "next_of_kin_name", "next_of_kin_phone"]
-)
+@pytest.mark.parametrize("field", ["date_of_birth", "licence_number"])
 def test_create_requires_each_new_detail(register, field):
     with pytest.raises(ValidationError) as error:
         register(**{field: None})
     assert error.value.code == 9005
+
+
+def test_next_of_kin_is_optional_and_can_be_cleared(admin, register):
+    operator = register(next_of_kin_name=None, next_of_kin_phone="")
+    assert (operator.next_of_kin_name, operator.next_of_kin_phone) == ("", "")
+    other = register(phone="+255765200399", licence_number="X-9")
+    services.update_operator(
+        actor=admin, uid=other.uid, name=other.name, next_of_kin_name="", next_of_kin_phone=""
+    )
+    other.refresh_from_db()
+    assert (other.next_of_kin_name, other.next_of_kin_phone) == ("", "")
 
 
 def test_create_stores_details_and_trims_licence(register, machines):

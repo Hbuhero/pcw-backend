@@ -57,7 +57,7 @@ class DashboardAttentionType(graphene.ObjectType):
             if label == "breakdowns"
             else f"/maintenance/{self.uid}"
             if label == "maintenance"
-            else f"/work-logs?rental={self.rental.uid}"
+            else f"/work-logs/{self.rental.uid}"
         )
 
 

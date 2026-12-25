@@ -56,7 +56,6 @@ class SaveWorksheetCells(graphene.Mutation):
                     "equipment_uid": row.equipment_uid,
                     "work_date": row.work_date,
                     "mark": row.mark.value if hasattr(row.mark, "value") else row.mark,
-                    "hours": row.hours,
                 }
                 for row in input.marks or []
             ],
@@ -110,6 +109,7 @@ SetWorksheetExtraHoursDay = _command(
         work_date=i.work_date,
         hours=i.hours,
         day_price=i.get("day_price"),
+        hour_price=i.get("hour_price"),
     ),
 )
 SetWorksheetExtraHourRate = _command(
@@ -235,10 +235,11 @@ class Mutation(graphene.ObjectType):
         description="Write or clear a day remark." + PERMISSION_NOTE
     )
     set_worksheet_extra_hours_day = SetWorksheetExtraHoursDay.Field(
-        description="Set a day's extra hours and its optional total charge." + PERMISSION_NOTE
+        description="Set a day's hours and, optionally, its own price per hour or flat charge."
+        + PERMISSION_NOTE
     )
     set_worksheet_extra_hour_rate = SetWorksheetExtraHourRate.Field(
-        description="Set a line's price per extra hour." + RATE_NOTE
+        description="Set a line's price per hour." + RATE_NOTE
     )
     add_worksheet_machine = AddWorksheetMachine.Field(
         description="Hire another machine on the rental with its own line." + RATE_NOTE

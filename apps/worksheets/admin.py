@@ -23,13 +23,13 @@ class ReadOnlyAdmin(admin.ModelAdmin):
 
 @admin.register(DayMark)
 class DayMarkAdmin(ReadOnlyAdmin):
-    list_display = ("work_date", "rental_item", "equipment", "mark", "hours")
+    list_display = ("work_date", "rental_item", "equipment", "mark")
     list_filter = ("mark",)
 
 
 @admin.register(ExtraHours)
 class ExtraHoursAdmin(ReadOnlyAdmin):
-    list_display = ("work_date", "rental_item", "hours", "day_price")
+    list_display = ("work_date", "rental_item", "hours", "hour_price", "day_price")
 
 
 @admin.register(DayRemark)

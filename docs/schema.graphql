@@ -4,6 +4,11 @@ type Query {
   A rental's work sheet between two dates (at most three years). permissions=['can_view_workdays']
   """
   getWorksheet(rentalUid: UUID!, dateFrom: Date!, dateTo: Date!): WorksheetResponse
+
+  """
+  Rentals with a work sheet, one row each. permissions=['can_view_workdays']
+  """
+  getWorksheetPageable(filters: WorksheetFilterInput, searchDto: SearchDataDto!): WorksheetSummaryTypePageResponse
   getDashboardSummary(workDate: Date!): DashboardSummaryResponse
   getDashboardActiveRentalPageable(searchDto: SearchDataDto!): RentalPageResponse
   getDashboardRecentWorkPageable(workDate: Date!, searchDto: SearchDataDto!): DayWorkTypePageResponse
@@ -327,7 +332,7 @@ type WorksheetLineType {
   dailyRate: Decimal
   currency: String!
 
-  """Custom price per extra hour; null means daily rate ÷ 8."""
+  """The line's price per hour; null means daily rate ÷ 8."""
   extraHourRate: Decimal
   units: [WorksheetUnitType!]!
 }
@@ -359,22 +364,27 @@ type WorksheetMarkType {
   equipmentUid: UUID!
   workDate: Date!
   mark: DayMarkChoices!
-  hours: Decimal
 }
 
-"""What a machine did on a day. Only FULL, HALF and HOURLY are billed."""
+"""
+What a machine did on a day. Only FULL and HALF are billed; work paid by the hour is ``ExtraHours``.
+"""
 enum DayMarkChoices {
   FULL
   HALF
   BREAKDOWN
-  HOURLY
 }
 
 type WorksheetExtraHoursType {
   itemUid: UUID!
   workDate: Date!
   hours: Decimal!
+
+  """Flat charge for the day's hours."""
   dayPrice: Decimal
+
+  """This day's own price per hour."""
+  hourPrice: Decimal
 }
 
 type WorksheetRemarkType {
@@ -413,6 +423,105 @@ type WorksheetTripType {
   total: Decimal!
   origin: String!
   destination: String!
+}
+
+type WorksheetSummaryTypePageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [WorksheetSummaryType]
+  page: PageObject
+}
+
+"""A rental in the work log register."""
+type WorksheetSummaryType {
+  rentalUid: UUID!
+  reference: String!
+  customerName: String!
+  siteName: String!
+  status: String!
+  startDate: Date!
+  endedOn: Date
+  equipmentCodes: [String!]!
+
+  """Latest day with a mark, hours or a trip; null when none."""
+  lastWorkOn: Date
+}
+
+type PageObject {
+  number: Int
+  hasNextPage: Boolean
+  hasPreviousPage: Boolean
+  currentPageNumber: Int
+  nextPageNumber: Int
+  previousPageNumber: Int
+  numberOfPages: Int
+  itemsPerPage: Int
+  totalElements: Int
+  pagesNumberArray: [Int]
+}
+
+input WorksheetFilterInput {
+  """Rental reference, customer, site or equipment."""
+  search: String
+  status: RentalStatusChoices
+}
+
+"""An enumeration."""
+enum RentalStatusChoices {
+  ACTIVE
+  ENDED
+  CANCELLED
+}
+
+input SearchDataDto {
+  pageableParam: PageableParam!
+  searchCombinationType: SearchCombinationType
+  searchFields: [SearchFieldsDto]
+}
+
+input PageableParam {
+  """1-based page number"""
+  pageNumber: Int!
+
+  """Page size"""
+  itemsPerPage: Int!
+
+  """Field to sort by"""
+  sortBy: String = "id"
+
+  """ASC or DESC"""
+  sortDirection: String = "DESC"
+}
+
+"""An enumeration."""
+enum SearchCombinationType {
+  AND
+  OR
+}
+
+input SearchFieldsDto {
+  fieldName: String!
+  searchType: SearchOperationType!
+  fieldValue: String
+  fieldValues: [String]
+}
+
+"""An enumeration."""
+enum SearchOperationType {
+  Equals
+  NotEqual
+  GreaterThan
+  GreaterThanEqual
+  LessThan
+  LessThanEqual
+  Between
+  Like
+  NotLike
+  In
+  NotIn
+  IsNull
+  IsNotNull
 }
 
 type DashboardSummaryResponse {
@@ -486,13 +595,6 @@ enum RentalPeriodChoices {
 }
 
 """An enumeration."""
-enum RentalStatusChoices {
-  ACTIVE
-  ENDED
-  CANCELLED
-}
-
-"""An enumeration."""
 enum OperatorPaymentModeChoices {
   THROUGH_COMPANY
   PAID_ON_SITE
@@ -540,69 +642,6 @@ type HirePeriodType {
   breakdownTitle: String
 }
 
-type PageObject {
-  number: Int
-  hasNextPage: Boolean
-  hasPreviousPage: Boolean
-  currentPageNumber: Int
-  nextPageNumber: Int
-  previousPageNumber: Int
-  numberOfPages: Int
-  itemsPerPage: Int
-  totalElements: Int
-  pagesNumberArray: [Int]
-}
-
-input SearchDataDto {
-  pageableParam: PageableParam!
-  searchCombinationType: SearchCombinationType
-  searchFields: [SearchFieldsDto]
-}
-
-input PageableParam {
-  """1-based page number"""
-  pageNumber: Int!
-
-  """Page size"""
-  itemsPerPage: Int!
-
-  """Field to sort by"""
-  sortBy: String = "id"
-
-  """ASC or DESC"""
-  sortDirection: String = "DESC"
-}
-
-"""An enumeration."""
-enum SearchCombinationType {
-  AND
-  OR
-}
-
-input SearchFieldsDto {
-  fieldName: String!
-  searchType: SearchOperationType!
-  fieldValue: String
-  fieldValues: [String]
-}
-
-"""An enumeration."""
-enum SearchOperationType {
-  Equals
-  NotEqual
-  GreaterThan
-  GreaterThanEqual
-  LessThan
-  LessThanEqual
-  Between
-  Like
-  NotLike
-  In
-  NotIn
-  IsNull
-  IsNotNull
-}
-
 type DayWorkTypePageResponse {
   status: Boolean
   code: Int
@@ -623,10 +662,7 @@ type DayWorkType {
   workDate: Date!
   mark: DayMarkChoices!
 
-  """Hours worked, on an hourly day."""
-  hours: Decimal
-
-  """The line's hours above eight that day."""
+  """The line's hours billed by the hour that day."""
   extraHours: Decimal
 }
 
@@ -2660,12 +2696,12 @@ type Mutation {
   setWorksheetRemark(input: SetWorksheetRemarkInput!): WorksheetRevisionResponse
 
   """
-  Set a day's extra hours and its optional total charge. permissions=['can_write_workdays']
+  Set a day's hours and, optionally, its own price per hour or flat charge. permissions=['can_write_workdays']
   """
   setWorksheetExtraHoursDay(input: SetWorksheetExtraHoursDayInput!): WorksheetRevisionResponse
 
   """
-  Set a line's price per extra hour. permissions=['can_write_workdays', 'can_manage_rentals']
+  Set a line's price per hour. permissions=['can_write_workdays', 'can_manage_rentals']
   """
   setWorksheetExtraHourRate(input: SetWorksheetExtraHourRateInput!): WorksheetRevisionResponse
 
@@ -3070,9 +3106,6 @@ input DayMarkCellInput {
 
   """Omit or null to clear the cell."""
   mark: DayMarkChoices
-
-  """Hours worked on an HOURLY day, 0–8 in half hours."""
-  hours: Decimal
 }
 
 input ExtraHoursCellInput {
@@ -3080,7 +3113,7 @@ input ExtraHoursCellInput {
   workDate: Date!
 
   """
-  Hours above eight, 0.5–16; null or 0 clears the cell and its day charge.
+  Hours billed by the hour, 0.5–16; null or 0 clears the cell and its day price.
   """
   hours: Decimal
 }
@@ -3113,10 +3146,13 @@ input SetWorksheetExtraHoursDayInput {
   workDate: Date!
   hours: Decimal!
 
-  """
-  One total charge for the day's extra hours; omit for hours × hourly price.
-  """
+  """Flat charge for the day's hours. Send this or hour_price, not both."""
   dayPrice: Decimal
+
+  """
+  Price per hour for this day only; omit both prices to use the line's hourly price.
+  """
+  hourPrice: Decimal
 }
 
 input SetWorksheetExtraHourRateInput {
@@ -3126,7 +3162,7 @@ input SetWorksheetExtraHourRateInput {
   expectedRevision: Int
   itemUid: UUID!
 
-  """Price per extra hour; omit to use the daily rate ÷ 8."""
+  """Price per hour; omit to use the daily rate ÷ 8."""
   rate: Decimal
 }
 
