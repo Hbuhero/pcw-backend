@@ -6,7 +6,8 @@ from decimal import Decimal
 from uuid import UUID
 
 from django.contrib.auth.models import AbstractBaseUser
-from django.db.models import Count, Exists, OuterRef, Q, QuerySet, Subquery
+from django.db.models import Exists, OuterRef, Q, QuerySet, Subquery
+from django.db.models.functions import Greatest
 from django.utils import timezone
 
 from apps.core.business import require_permission
@@ -180,6 +181,40 @@ def worksheet_view(*, actor: AbstractBaseUser, rental_uid: UUID, date_from: date
     )
 
 
+# ── Every sheet (the register) ───────────────────────────────────────────────
+
+
+def worksheets_queryset(
+    *, actor: AbstractBaseUser, search: str | None = None, status: str | None = None
+) -> QuerySet[Rental]:
+    """The rentals that have a sheet to open: active ones, and closed ones with recorded work."""
+    require_permission(actor=actor, permission=VIEW_WORKDAYS)
+    of_line = Q(rental_item__rental=OuterRef("pk"))
+    marks = DayMark.objects.filter(of_line).order_by("-work_date").values("work_date")
+    hours = ExtraHours.objects.filter(of_line).order_by("-work_date").values("work_date")
+    trips = LowbedTrip.objects.filter(rental=OuterRef("pk")).order_by("-trip_date").values("trip_date")
+    rows = (
+        Rental.objects.select_related("customer")
+        .prefetch_related("items__equipment")
+        # PostgreSQL's GREATEST skips nulls: null only when nothing is recorded.
+        .annotate(last_work_on=Greatest(Subquery(marks[:1]), Subquery(hours[:1]), Subquery(trips[:1])))
+        .filter(Q(status=RentalStatusChoices.ACTIVE.value) | Q(last_work_on__isnull=False))
+    )
+    if status:
+        rows = rows.filter(status=status)
+    if term := (search or "").strip():
+        on_line = RentalItem.objects.filter(rental=OuterRef("pk")).filter(
+            Q(equipment__code__icontains=term) | Q(equipment__name__icontains=term)
+        )
+        rows = rows.filter(
+            Q(reference__icontains=term)
+            | Q(customer__name__icontains=term)
+            | Q(site_name__icontains=term)
+            | Exists(on_line)
+        )
+    return rows
+
+
 # ── One day across every rental (the dashboard) ──────────────────────────────
 
 
@@ -188,10 +223,22 @@ def _covering(day: date) -> Q:
 
 
 def working_equipment_count(*, actor: AbstractBaseUser, day: date) -> int:
-    """Distinct machines with a billable mark on the day."""
+    """Distinct machines that worked: a billable mark, or hours on a line with no billable mark.
+
+    Hours belong to the line, so they count for the machine on hire there that day.
+    """
     require_permission(actor=actor, permission=VIEW_WORKDAYS)
     marks = DayMark.objects.filter(work_date=day, mark__in=BILLABLE_MARKS)
-    return marks.aggregate(total=Count("equipment", distinct=True))["total"]
+    on_line = HirePeriod.objects.filter(_covering(day), rental_item=OuterRef("rental_item")).order_by(
+        "-start_date", "-uid"
+    )
+    by_the_hour = (
+        ExtraHours.objects.filter(work_date=day)
+        .exclude(Exists(marks.filter(rental_item=OuterRef("rental_item"))))
+        .annotate(machine=Subquery(on_line.values("equipment")[:1]))
+        .filter(machine__isnull=False)
+    )
+    return len({*marks.values_list("equipment", flat=True), *by_the_hour.values_list("machine", flat=True)})
 
 
 def day_marks_queryset(*, actor: AbstractBaseUser, day: date) -> QuerySet[DayMark]:
@@ -206,7 +253,7 @@ def day_marks_queryset(*, actor: AbstractBaseUser, day: date) -> QuerySet[DayMar
 
 
 def unmarked_lines_queryset(*, actor: AbstractBaseUser, day: date) -> QuerySet[RentalItem]:
-    """Lines on hire that day with no mark yet: not filled in, or simply no work.
+    """Lines on hire that day with no mark or hours yet: not filled in, or simply no work.
 
     A line is not expected to be marked while it is off hire, or when every machine
     covering it was down for the whole day.
@@ -225,6 +272,7 @@ def unmarked_lines_queryset(*, actor: AbstractBaseUser, day: date) -> QuerySet[R
         .filter(Exists(covering.filter(~Exists(down_all_day))), rental__deleted=False)
         .exclude(rental__status=RentalStatusChoices.CANCELLED.value)
         .exclude(Exists(DayMark.objects.filter(rental_item=OuterRef("pk"), work_date=day)))
+        .exclude(Exists(ExtraHours.objects.filter(rental_item=OuterRef("pk"), work_date=day)))
         .exclude(Exists(OffHire.objects.filter(_covering(day), rental_item=OuterRef("pk"))))
         .annotate(
             working_code=Subquery(current.values("equipment__code")[:1]),

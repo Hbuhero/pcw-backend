@@ -54,7 +54,7 @@ def view(sheet, start, end=None):
     )
 
 
-def mark(sheet, item, day, value, equipment=None, hours=None):
+def mark(sheet, item, day, value, equipment=None):
     current = view(sheet, day).revision
     return services.save_cells(
         actor=sheet["admin"],
@@ -66,7 +66,6 @@ def mark(sheet, item, day, value, equipment=None, hours=None):
                 "equipment_uid": (equipment or item.equipment).uid,
                 "work_date": day,
                 "mark": value,
-                "hours": hours,
             }
         ],
     )
@@ -80,7 +79,7 @@ def test_view_lists_lines_units_and_customer_tin(sheet, month_start):
     assert result.vat_percent == 18
 
 
-def test_marks_bill_one_machine_a_day_and_hourly_clears_extra_hours(sheet, month_start):
+def test_marks_bill_one_machine_a_day(sheet, month_start):
     ex = sheet["ex"]
     kubwa = Equipment.objects.get(code="KUBWA")
     services.replace_machine(
@@ -104,9 +103,27 @@ def test_marks_bill_one_machine_a_day_and_hourly_clears_extra_hours(sheet, month
         extra_hours=[{"item_uid": ex.uid, "work_date": month_start, "hours": Decimal(2)}],
     )
     assert ExtraHours.objects.filter(rental_item=ex).count() == 1
-    mark(sheet, ex, month_start, "HOURLY", equipment=kubwa, hours=Decimal("4.5"))
-    assert not ExtraHours.objects.filter(rental_item=ex).exists()
-    assert DayMark.objects.get(rental_item=ex, work_date=month_start, mark="HOURLY").hours == Decimal("4.5")
+
+
+def test_a_days_hours_take_one_price_of_their_own(sheet, month_start):
+    def price(**prices):
+        services.set_extra_hours_day(
+            actor=sheet["admin"],
+            rental_uid=sheet["rental"].uid,
+            expected_revision=None,
+            item_uid=sheet["ex"].uid,
+            work_date=month_start,
+            hours=Decimal(3),
+            **prices,
+        )
+        row = view(sheet, month_start).extra_hours[0]
+        return row.hour_price, row.day_price
+
+    assert price(hour_price=Decimal(6000)) == (Decimal(6000), None)
+    assert price(day_price=Decimal(20000)) == (None, Decimal(20000))
+    assert price() == (None, None)
+    with pytest.raises(ValidationError, match="not both"):
+        price(hour_price=Decimal(6000), day_price=Decimal(20000))
 
 
 def test_a_stale_revision_is_refused(sheet, month_start):
@@ -255,6 +272,41 @@ def test_api_reads_and_saves(gql, sheet, month_start):
     assert reloaded["data"]["marks"] == [{"mark": "FULL", "workDate": str(month_start)}]
     sheet["ex"].refresh_from_db()
     assert sheet["ex"].agreed_daily_rate == Decimal(35000)
+
+
+LIST_SHEETS = """
+query List($searchDto: SearchDataDto!, $filters: WorksheetFilterInput) {
+  getWorksheetPageable(searchDto: $searchDto, filters: $filters) {
+    code content { rentalUid customerName status equipmentCodes lastWorkOn } page { totalElements }
+  }
+}
+"""
+
+
+def test_the_register_lists_each_rental_once(gql, user, sheet, month_start):
+    admin = sheet["admin"]
+
+    def listed(as_user=admin, **filters):
+        page = {"pageNumber": 1, "itemsPerPage": 10, "sortBy": "startDate"}
+        return gql(LIST_SHEETS, {"searchDto": {"pageableParam": page}, "filters": filters}, user=as_user)
+
+    row = listed()["content"][0]
+    assert (row["equipmentCodes"], row["lastWorkOn"]) == (["INO", "SAKAI"], None)
+    mark(sheet, sheet["ex"], month_start, "FULL")
+    services.set_extra_hours_day(
+        actor=admin,
+        rental_uid=sheet["rental"].uid,
+        expected_revision=None,
+        item_uid=sheet["roller"].uid,
+        work_date=month_start + timedelta(days=1),
+        hours=Decimal(2),
+    )
+    found = listed(search="sakai", status="ACTIVE")
+    assert found["page"]["totalElements"] == 1
+    assert found["content"][0]["lastWorkOn"] == str(month_start + timedelta(days=1))
+    assert listed(status="ENDED")["content"] == []
+    assert listed(search="nobody")["content"] == []
+    assert listed(as_user=user)["code"] != 9001
 
 
 def test_api_requires_work_log_permission(gql, user, sheet, month_start):

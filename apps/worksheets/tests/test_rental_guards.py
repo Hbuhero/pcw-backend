@@ -116,12 +116,18 @@ def test_a_machine_is_released_over_blank_days_but_not_before_its_work(sheet, mo
     assert released.end_date == last_day
 
 
-@pytest.mark.parametrize("value", ["FULL", "HALF", "HOURLY"])
+@pytest.mark.parametrize("value", ["FULL", "HALF"])
 def test_a_replacement_cannot_start_before_work_already_marked(sheet, month_start, value):  # noqa: F811
-    mark(sheet, sheet["ex"], month_start + timedelta(days=2), value, hours=4 if value == "HOURLY" else None)
+    mark(sheet, sheet["ex"], month_start + timedelta(days=2), value)
     with pytest.raises(ValidationError, match="INO has work marked"):
         _replace(sheet, month_start + timedelta(days=1))
     assert sheet["ex"].hire_periods.get().end_date is None
+
+
+def test_hours_hold_the_machine_that_worked_them(sheet, month_start):  # noqa: F811
+    _extra_hours(sheet, month_start + timedelta(days=2))
+    with pytest.raises(ValidationError, match="INO has work marked"):
+        _replace(sheet, month_start + timedelta(days=1))
 
 
 def test_a_broken_machine_marked_later_can_still_be_replaced(sheet, month_start):  # noqa: F811

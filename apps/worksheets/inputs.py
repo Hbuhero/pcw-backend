@@ -2,7 +2,13 @@
 
 import graphene
 
+from apps.rentals.enums import RentalStatusEnum
 from apps.worksheets.enums import DayMarkEnum
+
+
+class WorksheetFilterInput(graphene.InputObjectType):
+    search = graphene.String(description="Rental reference, customer, site or equipment.")
+    status = RentalStatusEnum()
 
 
 class DayMarkCellInput(graphene.InputObjectType):
@@ -10,14 +16,13 @@ class DayMarkCellInput(graphene.InputObjectType):
     equipment_uid = graphene.UUID(required=True)
     work_date = graphene.Date(required=True)
     mark = DayMarkEnum(description="Omit or null to clear the cell.")
-    hours = graphene.Decimal(description="Hours worked on an HOURLY day, 0–8 in half hours.")
 
 
 class ExtraHoursCellInput(graphene.InputObjectType):
     item_uid = graphene.UUID(required=True)
     work_date = graphene.Date(required=True)
     hours = graphene.Decimal(
-        description="Hours above eight, 0.5–16; null or 0 clears the cell and its day charge."
+        description="Hours billed by the hour, 0.5–16; null or 0 clears the cell and its day price."
     )
 
 
@@ -54,13 +59,16 @@ class SetWorksheetExtraHoursDayInput(_SheetCommand, graphene.InputObjectType):
     work_date = graphene.Date(required=True)
     hours = graphene.Decimal(required=True)
     day_price = graphene.Decimal(
-        description="One total charge for the day's extra hours; omit for hours × hourly price."
+        description="Flat charge for the day's hours. Send this or hour_price, not both."
+    )
+    hour_price = graphene.Decimal(
+        description="Price per hour for this day only; omit both prices to use the line's hourly price."
     )
 
 
 class SetWorksheetExtraHourRateInput(_SheetCommand, graphene.InputObjectType):
     item_uid = graphene.UUID(required=True)
-    rate = graphene.Decimal(description="Price per extra hour; omit to use the daily rate ÷ 8.")
+    rate = graphene.Decimal(description="Price per hour; omit to use the daily rate ÷ 8.")
 
 
 class AddWorksheetMachineInput(_SheetCommand, graphene.InputObjectType):

@@ -46,7 +46,6 @@ class DayMark(BaseModel):
     equipment = models.ForeignKey("equipments.Equipment", on_delete=models.PROTECT, related_name="day_marks")
     work_date = models.DateField(db_index=True)
     mark = models.CharField(max_length=9, choices=DayMarkChoices.choices())
-    hours = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True)
 
     class Meta:
         db_table = "worksheets_daymark"
@@ -58,15 +57,15 @@ class DayMark(BaseModel):
                 name="daymark_unit_date_unique",
             ),
             models.CheckConstraint(condition=Q(mark__in=DayMarkChoices.values()), name="daymark_mark_valid"),
-            models.CheckConstraint(
-                condition=Q(hours__isnull=True) | (Q(mark="HOURLY") & Q(hours__gte=0) & Q(hours__lte=8)),
-                name="daymark_hours_only_hourly",
-            ),
         ]
 
 
 class ExtraHours(BaseModel):
-    """Hours above eight on a line's day, optionally with a fixed total charge for that day."""
+    """A line's hours billed by the hour on a day: on top of a day mark, or the day's only work.
+
+    Priced at the line's hourly price unless the day has its own: ``hour_price`` per hour,
+    or ``day_price`` as one flat charge.
+    """
 
     rental_item = models.ForeignKey(
         "rentals.RentalItem", on_delete=models.PROTECT, related_name="extra_hours"
@@ -78,7 +77,14 @@ class ExtraHours(BaseModel):
         decimal_places=2,
         null=True,
         blank=True,
-        help_text="Charged once for the day's extra hours instead of hours × hourly price.",
+        help_text="Flat charge for the day's hours, whatever their number.",
+    )
+    hour_price = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Price per hour for this day only, instead of the line's hourly price.",
     )
 
     class Meta:
@@ -93,6 +99,14 @@ class ExtraHours(BaseModel):
             models.CheckConstraint(condition=Q(hours__gt=0) & Q(hours__lte=16), name="extrahours_range"),
             models.CheckConstraint(
                 condition=Q(day_price__isnull=True) | Q(day_price__gte=0), name="extrahours_price_nonnegative"
+            ),
+            models.CheckConstraint(
+                condition=Q(hour_price__isnull=True) | Q(hour_price__gte=0),
+                name="extrahours_hour_price_nonnegative",
+            ),
+            models.CheckConstraint(
+                condition=Q(day_price__isnull=True) | Q(hour_price__isnull=True),
+                name="extrahours_one_price",
             ),
         ]
 

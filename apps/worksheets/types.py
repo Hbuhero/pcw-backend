@@ -23,7 +23,7 @@ class WorksheetLineType(graphene.ObjectType):
     name = graphene.String(required=True)
     daily_rate = graphene.Decimal()
     currency = graphene.String(required=True)
-    extra_hour_rate = graphene.Decimal(description="Custom price per extra hour; null means daily rate ÷ 8.")
+    extra_hour_rate = graphene.Decimal(description="The line's price per hour; null means daily rate ÷ 8.")
     units = graphene.List(graphene.NonNull(WorksheetUnitType), required=True)
 
 
@@ -32,7 +32,6 @@ class WorksheetMarkType(graphene.ObjectType):
     equipment_uid = graphene.UUID(required=True)
     work_date = graphene.Date(required=True)
     mark = DayMarkEnum(required=True)
-    hours = graphene.Decimal()
 
     def resolve_item_uid(self, info):
         return self.rental_item.uid
@@ -45,7 +44,8 @@ class WorksheetExtraHoursType(graphene.ObjectType):
     item_uid = graphene.UUID(required=True)
     work_date = graphene.Date(required=True)
     hours = graphene.Decimal(required=True)
-    day_price = graphene.Decimal()
+    day_price = graphene.Decimal(description="Flat charge for the day's hours.")
+    hour_price = graphene.Decimal(description="This day's own price per hour.")
 
     def resolve_item_uid(self, info):
         return self.rental_item.uid
@@ -167,6 +167,29 @@ class WorksheetType(graphene.ObjectType):
         return self.rental.ended_on
 
 
+class WorksheetSummaryType(graphene.ObjectType):
+    """A rental in the work log register."""
+
+    rental_uid = graphene.UUID(required=True)
+    reference = graphene.String(required=True)
+    customer_name = graphene.String(required=True)
+    site_name = graphene.String(required=True)
+    status = graphene.String(required=True)
+    start_date = graphene.Date(required=True)
+    ended_on = graphene.Date()
+    equipment_codes = graphene.List(graphene.NonNull(graphene.String), required=True)
+    last_work_on = graphene.Date(description="Latest day with a mark, hours or a trip; null when none.")
+
+    def resolve_rental_uid(self, info):
+        return self.uid
+
+    def resolve_customer_name(self, info):
+        return self.customer.name
+
+    def resolve_equipment_codes(self, info):
+        return [item.equipment.code for item in self.items.all()]
+
+
 class WorksheetRevisionType(graphene.ObjectType):
     rental_uid = graphene.UUID(required=True)
     revision = graphene.Int(required=True)
@@ -185,8 +208,7 @@ class DayWorkType(graphene.ObjectType):
     equipment_name = graphene.String(required=True)
     work_date = graphene.Date(required=True)
     mark = DayMarkEnum(required=True)
-    hours = graphene.Decimal(description="Hours worked, on an hourly day.")
-    extra_hours = graphene.Decimal(description="The line's hours above eight that day.")
+    extra_hours = graphene.Decimal(description="The line's hours billed by the hour that day.")
 
     def resolve_rental_uid(self, info):
         return self.rental_item.rental.uid

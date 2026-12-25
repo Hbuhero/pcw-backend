@@ -5,7 +5,7 @@ Remarks, site moves and off-hire spans are not work: they never hold a rental op
 
 from datetime import date
 
-from django.db.models import Min
+from django.db.models import Exists, Min, OuterRef
 
 from apps.rentals.models import HirePeriod, Rental
 from apps.worksheets.enums import BILLABLE_MARKS
@@ -42,6 +42,15 @@ class SheetWorkLog:
             work_date__gt=day,
             mark__in=BILLABLE_MARKS,
         )
+        # Hours name no machine: they are this one's unless another has the day's billable mark.
+        others = DayMark.objects.filter(
+            rental_item_id=period.rental_item_id, work_date=OuterRef("work_date"), mark__in=BILLABLE_MARKS
+        ).exclude(equipment_id=period.equipment_id)
+        hours = ExtraHours.objects.filter(rental_item_id=period.rental_item_id, work_date__gt=day).exclude(
+            Exists(others)
+        )
         if period.end_date is not None:
             marks = marks.filter(work_date__lte=period.end_date)
-        return marks.aggregate(first=Min("work_date"))["first"]
+            hours = hours.filter(work_date__lte=period.end_date)
+        firsts = (rows.aggregate(first=Min("work_date"))["first"] for rows in (marks, hours))
+        return min((first for first in firsts if first is not None), default=None)
