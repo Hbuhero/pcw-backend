@@ -3354,6 +3354,16 @@ input WorksheetRecordInput {
   uid: UUID!
 }
 
+input ClearWorksheetOffHireRangeInput {
+  rentalUid: UUID!
+
+  """The revision the editor loaded; a mismatch is refused (10600)."""
+  expectedRevision: Int
+  itemUid: UUID!
+  dateFrom: Date!
+  dateTo: Date!
+}
+
 input MoveWorksheetSiteInput {
   rentalUid: UUID!
 
@@ -3376,16 +3386,6 @@ input LogWorksheetTripInput {
   pricePerTrip: Decimal!
   origin: String!
   destination: String!
-}
-
-input ClearWorksheetOffHireRangeInput {
-  rentalUid: UUID!
-
-  """The revision the editor loaded; a mismatch is refused (10600)."""
-  expectedRevision: Int
-  itemUid: UUID!
-  dateFrom: Date!
-  dateTo: Date!
 }
 
 input ClearWorksheetMonthInput {

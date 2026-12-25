@@ -93,7 +93,8 @@ read permission.
 The GraphQL snapshot was regenerated with `export_schema --skip-checks`.
 Tests, linters, builds, type checks and database migrations have not been run.
 Regression scenarios are supplied in
-[test_operational_workflows.py](../tests/test_operational_workflows.py), and the
+the [rental](../apps/rentals/tests/test_rentals.py) and
+[maintenance](../apps/maintenance/tests/test_maintenance.py) tests, and the
 frontend Work Log table spec now covers server pagination and search. These still
 need execution; concurrent-write behaviour needs PostgreSQL coverage.
 

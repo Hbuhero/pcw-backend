@@ -40,8 +40,10 @@ def test_listing_needs_the_permission(gql, user, grant):
 
 def test_listing_filters_and_searches(gql, admin):
     envelope = gql(LIST, {**PAGE, "filtering": {"isSystem": True}}, user=admin)
-    assert [role["name"] for role in envelope["content"]] == ["System Administrator"]
-    assert envelope["content"][0]["userCount"] == 1
+    roles = {role["name"]: role for role in envelope["content"]}
+    # Business apps may declare system roles of their own beside the platform's.
+    assert roles["System Administrator"]["userCount"] == 1
+    assert "Security Auditor" not in roles
 
     envelope = gql(LIST, {**PAGE, "filtering": {"search": "auditor"}}, user=admin)
     assert [role["name"] for role in envelope["content"]] == ["Security Auditor"]

@@ -1,14 +1,14 @@
-"""Agreed item prices, partial updates and allocation survive catalogue changes."""
+"""Agreed prices, allocation and the rental lifecycle, through the services and the API."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from threading import Barrier
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from django.db import close_old_connections, connection
+from django.db import close_old_connections
 from django.utils import timezone
 
 from apps.business_settings.models import Currency
@@ -17,7 +17,7 @@ from apps.customers.models import Customer
 from apps.equipments.models import Equipment, EquipmentUnavailability
 from apps.equipments.selectors import get_availability
 from apps.rentals import selectors, services
-from apps.rentals.models import EquipmentAssignment, Rental
+from apps.rentals.models import HirePeriod, Rental
 from apps.rentals.services import NewRentalItem, RentalItemChange
 
 pytestmark = pytest.mark.django_db
@@ -73,9 +73,9 @@ def test_creation_uses_explicit_or_catalogue_price(admin, rental_setup, amount, 
     assert item.agreed_daily_rate == expected
     assert item.currency_id == "USD"
     assert rental.reference == f"RNT-{rental.uid.hex.upper()}"
-    assignment = item.equipment_assignments.get()
-    assert timezone.localtime(assignment.effective_from).date() == rental_setup.start_date
-    assert assignment.equipment_id == rental_setup.equipment.pk
+    period = item.hire_periods.get()
+    assert (period.start_date, period.end_date) == (rental_setup.start_date, None)
+    assert period.equipment_id == rental_setup.equipment.pk
 
 
 def test_missing_catalogue_price_can_be_resolved_later(admin, rental_setup):
@@ -133,7 +133,7 @@ def test_invalid_amount_rolls_back_the_agreement(admin, rental_setup, amount):
     with pytest.raises(ValidationError):
         _create(admin, rental_setup, amount=Decimal(amount))
     assert not Rental.objects.exists()
-    assert not EquipmentAssignment.objects.exists()
+    assert not HirePeriod.objects.exists()
 
 
 def test_duplicate_equipment_cannot_create_partial_items(admin, rental_setup):
@@ -174,42 +174,50 @@ def test_permission_is_enforced_for_direct_reads_and_writes(user, rental_setup):
         selectors.rental_summary(actor=user)
 
 
-def test_future_reservation_blocks_allocation_without_becoming_a_current_hold(admin, rental_setup):
+def test_fixed_rentals_are_rejected(admin, rental_setup):
+    with pytest.raises(ValidationError, match="open-ended"):
+        services.create_rental(
+            actor=admin,
+            customer_uid=rental_setup.customer.uid,
+            site_name="Another site",
+            period_type="FIXED",
+            start_date=rental_setup.start_date,
+            operator_payment_mode="THROUGH_COMPANY",
+            items=[NewRentalItem(equipment_uid=rental_setup.equipment.uid)],
+        )
+
+
+def test_future_hire_blocks_allocation_without_being_on_hire_now(admin, rental_setup):
     rental = _create(admin, rental_setup, start_date=rental_setup.start_date + timedelta(days=2))
     current = get_availability(rental_setup.equipment.uid, rental_setup.now)
-    assert current.physically_held is False
-    assert current.assigned is False
-    assert current.committed is True
+    assert current.on_hire is False
+    assert current.hired is True
     assert current.available_for_assignment is False
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as error:
         _create(admin, rental_setup)
+    assert error.value.code == 10503
+
     services.cancel_rental(actor=admin, uid=rental.uid, reason="Job cancelled")
     after = get_availability(rental_setup.equipment.uid, rental_setup.now)
     assert after.available_for_assignment is True
-    assert rental.items.get().equipment_assignments.get().equipment_released_at is None
 
 
-def test_availability_window_ending_before_reservation_remains_available(admin, rental_setup):
-    rental = _create(admin, rental_setup, start_date=rental_setup.start_date + timedelta(days=2))
-    assignment = rental.items.get().equipment_assignments.get()
+def test_availability_window_ending_before_the_hire_remains_available(admin, rental_setup):
+    first_day = rental_setup.start_date + timedelta(days=2)
+    _create(admin, rental_setup, start_date=first_day)
+    hire_starts = timezone.make_aware(datetime.combine(first_day, time.min), timezone.get_default_timezone())
 
-    before_start = get_availability(
-        rental_setup.equipment.uid,
-        start=rental_setup.now,
-        until=assignment.effective_from,
+    before = get_availability(rental_setup.equipment.uid, start=rental_setup.now, until=hire_starts)
+    across = get_availability(
+        rental_setup.equipment.uid, start=rental_setup.now, until=hire_starts + timedelta(seconds=1)
     )
-    across_start = get_availability(
-        rental_setup.equipment.uid,
-        start=rental_setup.now,
-        until=assignment.effective_from + timedelta(seconds=1),
-    )
-    assert before_start.available_for_assignment is True
-    assert across_start.available_for_assignment is False
-    assert across_start.physically_held is False
+    assert before.available_for_assignment is True
+    assert across.available_for_assignment is False
+    assert across.on_hire is False
 
 
-def test_start_date_change_excludes_own_reservation_and_moves_assignment(admin, rental_setup):
+def test_start_date_change_moves_the_hire_without_clashing_with_itself(admin, rental_setup):
     rental = _create(admin, rental_setup)
     changed_start = rental.start_date + timedelta(days=1)
 
@@ -221,125 +229,36 @@ def test_start_date_change_excludes_own_reservation_and_moves_assignment(admin, 
     )
 
     rental.refresh_from_db()
-    assignment = rental.items.get().equipment_assignments.get()
     assert rental.start_date == changed_start
-    assert timezone.localtime(assignment.effective_from).date() == changed_start
-    assert get_availability(rental_setup.equipment.uid, rental_setup.now).physically_held is False
+    assert rental.items.get().hire_periods.get().start_date == changed_start
+    assert get_availability(rental_setup.equipment.uid, rental_setup.now).on_hire is False
 
 
-def test_cancel_retains_hold_and_release_does_not_repair_equipment(admin, rental_setup):
+def test_cancelling_frees_the_machine_but_does_not_repair_it(admin, rental_setup):
     rental = _create(admin, rental_setup)
-    assignment = rental.items.get().equipment_assignments.get()
-    services.cancel_rental(actor=admin, uid=rental.uid, reason="No work required")
-    held = get_availability(rental_setup.equipment.uid, rental_setup.now)
-    assert held.physically_held is True
-    assert held.assigned is False
-
     EquipmentUnavailability.objects.create(
-        equipment=rental_setup.equipment,
-        started_at=rental_setup.now,
-        reason="Maintenance",
+        equipment=rental_setup.equipment, started_at=rental_setup.now, reason="Maintenance"
     )
-    services.release_rental_equipment(
-        actor=admin,
-        assignment_uid=assignment.uid,
-        released_at=rental_setup.now,
-    )
-    returned = get_availability(rental_setup.equipment.uid, rental_setup.now)
-    assert returned.physically_held is False
-    assert returned.operationally_ready is False
-    assert returned.available_for_assignment is False
+    services.cancel_rental(actor=admin, uid=rental.uid, reason="No work required")
+
+    after = get_availability(rental_setup.equipment.uid, rental_setup.now)
+    assert after.on_hire is False
+    assert after.operationally_ready is False
+    assert after.available_for_assignment is False
 
 
-def test_completion_reports_dependency_blockers_without_changing_status(admin, rental_setup):
+def test_price_can_change_after_the_rental_ends_before_invoice_integration(admin, rental_setup):
     rental = _create(admin, rental_setup)
-    review = selectors.completion_review(actor=admin, uid=rental.uid, completed_on=rental_setup.start_date)
-    assert review["can_complete"] is False
-    assert "WORKDAY_INTEGRATION_REQUIRED" in {row["code"] for row in review["blockers"]}
-    with pytest.raises(ValidationError) as error:
-        services.complete_rental(actor=admin, uid=rental.uid, completed_on=rental_setup.start_date)
-    assert error.value.code == 10504
-    rental.refresh_from_db()
-    assert rental.status == "ACTIVE"
-
-
-def test_return_to_original_preserves_price_and_allows_same_item_holds(admin, rental_setup):
-    rental = _create(admin, rental_setup, amount=Decimal("175"))
-    item = rental.items.get()
-    previous = item.equipment_assignments.get()
-    machine_b = Equipment.objects.create(
-        code="RENT-B", name="Substitute B", daily_rate=Decimal("400"), currency="USD"
-    )
-    machine_c = Equipment.objects.create(
-        code="RENT-C", name="Substitute C", daily_rate=Decimal("900"), currency="USD"
-    )
-
-    # Construct the history that Phase 11 will write under the common lock protocol.
-    for machine in (machine_b, machine_c, rental_setup.equipment):
-        boundary = previous.effective_from + timedelta(hours=1)
-        previous.effective_until = boundary
-        previous.save()
-        successor = EquipmentAssignment(
-            rental_item=item,
-            equipment=machine,
-            replaces_assignment=previous,
-            effective_from=boundary,
-        )
-        successor.full_clean()
-        successor.save()
-        previous = successor
-
-    item.refresh_from_db()
-    assert item.agreed_daily_rate == Decimal("175")
-    assert (
-        item.equipment_assignments.filter(
-            equipment=rental_setup.equipment, equipment_released_at__isnull=True
-        ).count()
-        == 2
-    )
-    available = get_availability(rental_setup.equipment.uid, rental_setup.now)
-    assert available.physically_held is True
-    assert available.assigned is True
-    assert available.available_for_assignment is False
-
-    services.cancel_rental(actor=admin, uid=rental.uid, reason="No work recorded")
-    services.release_rental_equipment(actor=admin, assignment_uid=previous.uid, released_at=rental_setup.now)
-    assert not item.equipment_assignments.filter(
-        equipment=rental_setup.equipment, equipment_released_at__isnull=True
-    ).exists()
-    assert get_availability(rental_setup.equipment.uid, rental_setup.now).physically_held is False
-
-
-def test_price_can_change_after_rental_completion_before_invoice_integration(admin, rental_setup):
-    rental = _create(admin, rental_setup)
-    rental.status = "COMPLETED"
-    rental.completed_on = rental.start_date
-    rental.completed_at = rental_setup.now
-    rental.save()
+    services.end_rental(actor=admin, uid=rental.uid, ended_on=rental.start_date)
     item = rental.items.get()
     services.update_rental(
         actor=admin,
         uid=rental.uid,
         supplied_fields=frozenset(),
-        items=[
-            RentalItemChange(
-                uid=item.uid,
-                agreed_daily_rate=Decimal("150"),
-            )
-        ],
+        items=[RentalItemChange(uid=item.uid, agreed_daily_rate=Decimal("150"))],
     )
     item.refresh_from_db()
     assert item.agreed_daily_rate == Decimal("150")
-
-
-def test_cancellation_waits_for_installed_activity_apps_to_be_integrated(admin, rental_setup, monkeypatch):
-    rental = _create(admin, rental_setup)
-    monkeypatch.setattr(services.apps, "is_installed", lambda name: name == "apps.workdays")
-    with pytest.raises(ValidationError) as error:
-        services.cancel_rental(actor=admin, uid=rental.uid, reason="Cancel")
-    assert error.value.code == 10504
-    rental.refresh_from_db()
-    assert rental.status == "ACTIVE"
 
 
 def test_combined_api_preserves_omissions_and_distinguishes_nulls(gql, admin, rental_setup):
@@ -415,8 +334,6 @@ def test_register_summary_matches_distinct_filtered_rentals(gql, admin, rental_s
 
 @pytest.mark.django_db(transaction=True)
 def test_competing_allocations_serialize_on_equipment(admin, rental_setup):
-    if connection.vendor != "postgresql":
-        pytest.skip("Row-lock concurrency must run against PostgreSQL.")
     barrier = Barrier(2)
 
     def allocate():

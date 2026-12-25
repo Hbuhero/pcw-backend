@@ -1,10 +1,16 @@
 """GraphQL tests for the currency register."""
 
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+from django.utils import timezone
 
+from apps.breakdowns.models import Breakdown
+from apps.business_settings import services
 from apps.business_settings.models import Currency
+from apps.core.exceptions import ValidationError
+from apps.equipments.models import Equipment, EquipmentUnavailability
 
 pytestmark = pytest.mark.django_db
 
@@ -139,13 +145,15 @@ def test_create_currency(gql, admin):
 
 
 def test_create_currency_fails_on_missing_fields_or_improper_decimal_points(gql, admin):
-    for supplied in (
-        {"name": "US Dollar", "decimalPlaces": 2},
-        {"code": "USD", "decimalPlaces": 2},
-        {"code": "USD", "name": "US Dollar"},
-        {"code": "USD", "name": "US Dollar", "decimalPlaces": None},
-    ):
-        response = gql(SAVE_CURRENCY, {"input": supplied}, user=admin)
+    # The schema itself requires these fields, so an omission never reaches the resolver.
+    complete = {"code": "USD", "name": "US Dollar", "decimalPlaces": 2}
+    for field in complete:
+        supplied = {key: value for key, value in complete.items() if key != field}
+        with pytest.raises(AssertionError, match="was not provided"):
+            gql(SAVE_CURRENCY, {"input": supplied}, user=admin)
+
+    for blank in ({"code": ""}, {"name": ""}):
+        response = gql(SAVE_CURRENCY, {"input": complete | blank}, user=admin)
         assert response["code"] == 9005
 
     for places in (-1, 3):
@@ -198,6 +206,27 @@ def test_update_currency(gql, admin):
         "£",
         0,
     )
+
+
+def test_a_currency_used_by_a_breakdown_keeps_its_code(admin):
+    currency = Currency.objects.create(code="USD", name="US Dollar", decimal_places=2)
+    equipment = Equipment.objects.create(code="EX-01", name="Excavator")
+    now = timezone.now()
+    block = EquipmentUnavailability.objects.create(equipment=equipment, started_at=now, reason="Breakdown")
+    Breakdown.objects.create(
+        equipment=equipment,
+        title="Leak",
+        description="Hydraulic leak",
+        occurred_at=now,
+        unavailability=block,
+        repair_cost=Decimal("50"),
+        currency=currency,
+    )
+
+    with pytest.raises(ValidationError, match="Referenced currency"):
+        services.update_currency(
+            actor=admin, uid=currency.uid, code="GBP", name="Pound sterling", decimal_places=2
+        )
 
 
 def test_update_currency_fails_on_nonexisting_currency(gql, admin):

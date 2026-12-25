@@ -163,5 +163,5 @@ Return A: closes both ended, unreleased A intervals for this item.
 ### Setup and verification
 
 - **Migrations:** business migration directories were removed from the workspace after preparation. Resolve restoration or regeneration before rollout; preserve existing database records. See [Operational modules](../../docs/OPERATIONS.md).
-- **Tests:** [pricing and lifecycle coverage](../../tests/test_rental_pricing.py); concurrency coverage needs PostgreSQL. Tests, migrations, and validation commands were not run during implementation.
+- **Tests:** [pricing and lifecycle coverage](tests/test_rentals.py).
 - **Schema:** `docs/schema.graphql` was regenerated with system checks skipped.

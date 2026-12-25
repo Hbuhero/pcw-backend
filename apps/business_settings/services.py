@@ -51,7 +51,7 @@ def update_currency(
             raise NotFoundError("Currency not found.", code=10400)
         if code != row.code or decimal_places != row.decimal_places:
             referenced = (
-                row.rental_items.exists() or row.repairupdate_set.exists() or row.maintenancetask_set.exists()
+                row.rental_items.exists() or row.breakdown_set.exists() or row.maintenancetask_set.exists()
             )
             if referenced:
                 raise ValidationError("Referenced currency code and precision cannot change.")
