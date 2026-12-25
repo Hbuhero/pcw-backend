@@ -1,12 +1,11 @@
 """Authorize, lock and change rental agreements and their hire periods."""
 
 from collections.abc import Sequence
-from datetime import date, datetime, time, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import NotRequired, TypedDict
 from uuid import UUID
 
-from django.apps import apps
 from django.contrib.auth.models import AbstractBaseUser
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -18,8 +17,9 @@ from apps.core.context import acting_as
 from apps.core.exceptions import NotFoundError, ValidationError
 from apps.core.validators import validate_rate_amount
 from apps.customers.models import Customer
-from apps.equipments.models import Equipment, EquipmentUnavailability
+from apps.equipments.models import Equipment
 from apps.rentals.enums import OperatorPaymentModeChoices, RentalPeriodChoices, RentalStatusChoices
+from apps.rentals.hooks import work_log
 from apps.rentals.models import HirePeriod, Rental, RentalItem
 from apps.rentals.permissions import MANAGE_RENTALS
 
@@ -142,15 +142,6 @@ def save_hire_period(period: HirePeriod) -> HirePeriod:
             raise ValidationError("This equipment is already on hire for those dates.", code=10503) from error
         raise
     return period
-
-
-def _work_model(name: str):
-    # The work log sits above rentals; resolve it lazily to keep dependencies one way.
-    return apps.get_model("workdays", name)
-
-
-def _has_work(rental: Rental) -> bool:
-    return _work_model("WorkDay").objects.filter(rental_item__rental=rental).exists()
 
 
 def create_rental(
@@ -277,7 +268,7 @@ def update_rental(
         )
         if terms_changed:
             _require_active(rental)
-            if _has_work(rental):
+            if work_log().has_work(rental=rental):
                 raise ValidationError("This rental has recorded work; only an explicit extension is allowed.")
 
         # Validate a complete proposed agreement while preserving omitted fields.
@@ -380,12 +371,11 @@ def end_rental(*, actor: AbstractBaseUser, uid: UUID, ended_on: date, reason: st
         _require_active(rental)
         if type(ended_on) is not date or ended_on < rental.start_date or ended_on > timezone.localdate():
             raise ValidationError("The end date must fall between the rental start and today.")
-        WorkEntry = _work_model("WorkEntry")
-        later_work = WorkEntry.objects.filter(
-            work_day__rental_item__rental=rental, voided_at__isnull=True
-        ).filter(Q(work_date__gt=ended_on) | Q(work_day__work_date__gt=ended_on))
-        if later_work.exists():
-            raise ValidationError("Work is recorded after this end date. Void or correct it first.")
+        worked = work_log().first_work_after(rental=rental, day=ended_on)
+        if worked is not None:
+            raise ValidationError(
+                f"Work is recorded on {worked:%d %b %Y}, after this end date. Clear it on the work sheet first."
+            )
 
         for period in HirePeriod.objects.filter(rental_item__rental=rental):
             if period.start_date > ended_on:
@@ -413,7 +403,7 @@ def cancel_rental(*, actor: AbstractBaseUser, uid: UUID, reason: str) -> Rental:
         _lock_rental_equipment(existing)
         rental = _get_rental(uid=uid, lock=True)
         _require_active(rental)
-        if _has_work(rental):
+        if work_log().has_work(rental=rental):
             raise ValidationError("This rental has recorded work; end it instead of cancelling it.")
         for period in HirePeriod.objects.filter(rental_item__rental=rental):
             period.delete()
@@ -426,57 +416,14 @@ def cancel_rental(*, actor: AbstractBaseUser, uid: UUID, reason: str) -> Rental:
 
 def end_hire_period(*, period: HirePeriod, last_day: date) -> HirePeriod:
     """Make ``last_day`` a locked period's final day; callers hold the machine and rental locks."""
-    later_work = _work_model("WorkEntry").objects.filter(
-        work_day__rental_item_id=period.rental_item_id,
-        equipment_id=period.equipment_id,
-        voided_at__isnull=True,
-        work_date__gt=last_day,
-    )
-    if period.end_date is not None:
-        later_work = later_work.filter(work_date__lte=period.end_date)
-    if later_work.exists():
-        raise ValidationError("This machine has work recorded after that day. Void or correct it first.")
+    worked = work_log().first_billable_day_after(period=period, day=last_day)
+    if worked is not None:
+        raise ValidationError(
+            f"{period.equipment.code} has work marked on {worked:%d %b %Y}. Clear it on the work sheet first."
+        )
     period.end_date = last_day
     period.save(update_fields=["end_date", "notes"])
     return period
-
-
-def _require_logged_through(*, period: HirePeriod, last_day: date) -> None:
-    """Every hired day up to the release must be reported; no-work and whole-day-down days count."""
-    zone = timezone.get_default_timezone()
-    first, last = period.start_date, min(last_day, timezone.localdate())
-    if last < first:
-        return
-    logged = set(
-        _work_model("WorkDay")
-        .objects.filter(rental_item_id=period.rental_item_id, work_date__range=(first, last))
-        .values_list("work_date", flat=True)
-    )
-    blocks = list(
-        EquipmentUnavailability.objects.filter(
-            equipment_id=period.equipment_id,
-            started_at__lt=timezone.make_aware(datetime.combine(last + timedelta(days=1), time.min), zone),
-        )
-        .filter(
-            Q(ended_at__isnull=True)
-            | Q(ended_at__gt=timezone.make_aware(datetime.combine(first, time.min), zone))
-        )
-        .values_list("started_at", "ended_at")
-    )
-    missing = []
-    day = first
-    while day <= last:
-        start = timezone.make_aware(datetime.combine(day, time.min), zone)
-        down = any(
-            began <= start and (ended is None or ended >= start + timedelta(days=1))
-            for began, ended in blocks
-        )
-        if day not in logged and not down:
-            missing.append(day)
-        day += timedelta(days=1)
-    if missing:
-        shown = ", ".join(str(value) for value in missing[:5]) + (" …" if len(missing) > 5 else "")
-        raise ValidationError(f"Log these days before releasing the machine (no-work days count): {shown}")
 
 
 def release_hire_period(*, actor: AbstractBaseUser, uid: UUID, last_day: date, notes: str = "") -> HirePeriod:
@@ -494,7 +441,6 @@ def release_hire_period(*, actor: AbstractBaseUser, uid: UUID, last_day: date, n
             raise ValidationError("The last day cannot precede the start of this hire.")
         if period.end_date is not None and last_day >= period.end_date:
             raise ValidationError("The last day must come before this hire's current end.")
-        _require_logged_through(period=period, last_day=last_day)
         if notes.strip():
             period.notes = (period.notes + "\nReleased: " + notes.strip()).strip()
         return end_hire_period(period=period, last_day=last_day)

@@ -1,14 +1,8 @@
 """Explicit rental output fields and standard-envelope payloads."""
 
-from importlib import import_module
-
 import graphene
-from django.db.models import Count, Q
-from django.utils import timezone
 from graphene_django import DjangoObjectType
 
-from apps.core.graphql.context import current_user
-from apps.core.hooks import resolve_permissions
 from apps.rentals.enums import OperatorPaymentModeEnum, RentalPeriodEnum, RentalStatusEnum
 from apps.rentals.models import HirePeriod, Rental, RentalItem
 
@@ -50,8 +44,6 @@ class RentalItemType(DjangoObjectType):
 
 class RentalType(DjangoObjectType):
     title = graphene.String(description="Customer · site: how people refer to the rental.")
-    missing_equipment_logs = graphene.Int()
-    work_log_state = graphene.String()
     customer_uid = graphene.UUID()
     customer_name = graphene.String()
     period_type = RentalPeriodEnum()
@@ -80,30 +72,6 @@ class RentalType(DjangoObjectType):
             "created_at",
             "updated_at",
         )
-
-    def resolve_missing_equipment_logs(self, info):
-        actor = current_user(info)
-        if "can_view_workdays" not in resolve_permissions(actor):
-            return None
-        if not hasattr(self, "_daily_reporting"):
-            selectors = import_module("apps.workdays.selectors")
-            self._daily_reporting = selectors.missing_logs_queryset(
-                actor=actor,
-                work_date=timezone.localdate(),
-                missing_only=False,
-                filters=Q(rental=self),
-            ).aggregate(total=Count("pk"), missing=Count("pk", filter=Q(log_state="MISSING")))
-        return self._daily_reporting["missing"]
-
-    def resolve_work_log_state(self, info):
-        missing = RentalType.resolve_missing_equipment_logs(self, info)
-        if missing is None:
-            return None
-        if self._daily_reporting["total"] == 0:
-            return "NOT_DUE"
-        if missing == 0:
-            return "COMPLETE"
-        return "MISSING" if missing == self._daily_reporting["total"] else "PARTIAL"
 
     def resolve_title(self, info):
         return self.title
@@ -188,7 +156,6 @@ class HirePeriodType(DjangoObjectType):
 class RentalSummaryType(graphene.ObjectType):
     active_items = graphene.Int()
     ending_soon = graphene.Int()
-    missing_logs = graphene.Int()
     total = graphene.Int(required=True)
     active = graphene.Int(required=True)
     ended = graphene.Int(required=True)

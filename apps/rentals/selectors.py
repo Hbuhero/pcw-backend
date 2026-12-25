@@ -1,7 +1,6 @@
 """Authorized rental reads without lifecycle side effects."""
 
 from datetime import timedelta
-from importlib import import_module
 from uuid import UUID
 
 from django.contrib.auth.models import AbstractBaseUser
@@ -10,7 +9,6 @@ from django.utils import timezone
 
 from apps.core.business import require_permission
 from apps.core.exceptions import NotFoundError
-from apps.core.hooks import resolve_permissions
 from apps.rentals.models import HirePeriod, Rental, RentalItem
 from apps.rentals.permissions import VIEW_RENTALS
 
@@ -88,12 +86,6 @@ def rental_summary(*, actor: AbstractBaseUser, filters: Q | None = None) -> dict
     totals["ending_soon"] = rows.filter(
         status="ACTIVE", planned_end_date__gte=today, planned_end_date__lte=today + timedelta(days=7)
     ).count()
-    totals["missing_logs"] = None
-    if "can_view_workdays" in resolve_permissions(actor):
-        work = import_module("apps.workdays.selectors")
-        totals["missing_logs"] = (
-            work.missing_logs_queryset(actor=actor, work_date=today).filter(rental__in=rows).count()
-        )
     totals["items_with_missing_prices"] = RentalItem.objects.filter(
         rental__in=rows, agreed_daily_rate__isnull=True
     ).count()

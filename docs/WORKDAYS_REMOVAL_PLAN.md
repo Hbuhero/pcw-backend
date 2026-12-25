@@ -4,7 +4,7 @@ Goal: `apps/worksheets` is the only work log. Rentals, breakdowns and the
 dashboard stop reading the old tables, the old API goes, then the tables go.
 Billing starts after this.
 
-Status: plan, not started.
+Status: phases 0 and 1 done; phase 2 is next.
 
 ---
 
@@ -56,10 +56,8 @@ Replace both with a small hook, the pattern `apps/core/hooks.py` already uses:
 # apps/rentals/hooks.py
 class WorkLog(Protocol):
     def has_work(self, *, rental: Rental) -> bool: ...
-    def has_work_after(self, *, rental: Rental, day: date) -> bool: ...
-    def machine_worked_after(
-        self, *, item_id: int, equipment_id: int, day: date, until: date | None
-    ) -> bool: ...
+    def first_work_after(self, *, rental: Rental, day: date) -> date | None: ...
+    def first_billable_day_after(self, *, period: HirePeriod, day: date) -> date | None: ...
 
 
 def set_work_log(provider: WorkLog) -> None: ...
@@ -77,8 +75,8 @@ explicit, typed and testable.
 | Check | Blocks when there is |
 | --- | --- |
 | `has_work` (cancel, change start date, customer or operator payment mode) | any day mark, extra hours or lowbed trip |
-| `has_work_after` (end rental) | any of those after the end date |
-| `machine_worked_after` (release, replace, make active) | a **billable** mark (`FULL`, `HALF`, `HOURLY`) by that machine after its last day |
+| `first_work_after` (end rental) | any of those after the end date |
+| `first_billable_day_after` (release, replace, make active) | a **billable** mark (`FULL`, `HALF`, `HOURLY`) by that machine after its last day |
 
 A `BREAKDOWN` mark does not block a replacement: the broken machine may be
 marked broken while its replacement works. Remarks, site moves and off-hire
@@ -124,13 +122,13 @@ One commit per phase. Phases 1–4 are safe to reverse; phase 5 deletes data.
 
 `make test` cannot pass today, so regressions would be invisible.
 
-- [ ] Run `make schema`: the snapshot misses the off-hire range mutation.
-- [ ] `tests/test_operational_workflows.py` and `tests/test_rental_pricing.py`
+- [x] Run `make schema`: the snapshot misses the off-hire range mutation.
+- [x] `tests/test_operational_workflows.py` and `tests/test_rental_pricing.py`
       fail on import (they use models deleted earlier). Port the scenarios that
       still apply (pricing, overlap, maintenance closing only its own downtime),
       then delete both files.
 
-- [ ] Fix the four other failing tests. One is a real bug: editing a currency's
+- [x] Fix the four other failing tests. One is a real bug: editing a currency's
       code or precision crashes on a relation deleted with the old repair table.
 
 **Done when** lint, `make check` and the whole test suite pass. `make typecheck`
@@ -139,14 +137,30 @@ clearing them is separate.
 
 ### Phase 1 — Rental rules read the sheet (fixes the live bugs)
 
-- [ ] Add `apps/rentals/hooks.py`; implement it in `apps/worksheets/work_log.py`
+- [x] Add `apps/rentals/hooks.py`; implement it in `apps/worksheets/work_log.py`
       and register it in `WorksheetsConfig.ready()`.
-- [ ] Use it in `_has_work`, `end_rental` and `end_hire_period`; delete
+- [x] Use it in `_has_work`, `end_rental` and `end_hire_period`; delete
       `_work_model` and `_require_logged_through`.
-- [ ] Remove `missingLogs` from the rental summary, and `missingEquipmentLogs`
+- [x] Remove `missingLogs` from the rental summary, and `missingEquipmentLogs`
       and `workLogState` from `RentalType`.
-- [ ] Before release, list rentals that already break the new rules: cancelled
+- [x] Before release, list rentals that already break the new rules: cancelled
       with sheet work, or ended before a mark. Report them; do not auto-correct.
+      The local database has none. Run this in `manage.py shell` elsewhere:
+
+```python
+from apps.rentals.models import Rental
+from apps.worksheets.work_log import SheetWorkLog
+
+log = SheetWorkLog()
+for rental in Rental.objects.filter(status="CANCELLED"):
+    if log.has_work(rental=rental):
+        print(rental.reference, "cancelled with sheet work")
+for rental in Rental.objects.filter(status="ENDED"):
+    if day := log.first_work_after(rental=rental, day=rental.ended_on):
+        print(rental.reference, "ended", rental.ended_on, "but worked", day)
+# Old logs alone no longer protect these from being cancelled:
+print(Rental.objects.filter(status="ACTIVE", items__work_days__isnull=False).distinct())
+```
 
 **Tests:** cancel, start-date change and early end are refused with sheet work
 and allowed without; release works with blank days; replacement is refused by a

@@ -469,8 +469,6 @@ type RentalType {
 
   """Customer · site: how people refer to the rental."""
   title: String
-  missingEquipmentLogs: Int
-  workLogState: String
   customerUid: UUID
   customerName: String
   items: [RentalItemType!]
@@ -1109,7 +1107,6 @@ type RentalSummaryResponse {
 type RentalSummaryType {
   activeItems: Int
   endingSoon: Int
-  missingLogs: Int
   total: Int!
   active: Int!
   ended: Int!
