@@ -9,6 +9,7 @@ class EquipmentInput(graphene.InputObjectType):
     uid = graphene.UUID()
     code = graphene.String()
     name = graphene.String()
+    model = graphene.String()
     description = graphene.String()
     daily_rate = graphene.Decimal()
     currency = graphene.String()

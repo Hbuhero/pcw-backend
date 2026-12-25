@@ -18,6 +18,7 @@ class EquipmentType(DjangoObjectType):
             "uid",
             "code",
             "name",
+            "model",
             "description",
             "availability_status",
             "daily_rate",

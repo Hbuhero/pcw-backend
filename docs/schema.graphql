@@ -1033,6 +1033,7 @@ type EquipmentType {
   active: Boolean!
   code: String!
   name: String!
+  model: String!
   description: String!
   availabilityStatus: EquipmentAvailabilityStatusChoices
   dailyRate: Decimal
@@ -3381,6 +3382,7 @@ input EquipmentInput {
   uid: UUID
   code: String
   name: String
+  model: String
   description: String
   dailyRate: Decimal
   currency: String
