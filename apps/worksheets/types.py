@@ -173,3 +173,61 @@ class WorksheetRevisionType(graphene.ObjectType):
 
     def resolve_rental_uid(self, info):
         return self.rental.uid
+
+
+class DayWorkType(graphene.ObjectType):
+    """One machine's mark on a day, with enough context to stand outside its sheet."""
+
+    uid = graphene.UUID(required=True)
+    rental_uid = graphene.UUID(required=True)
+    rental_title = graphene.String(required=True)
+    equipment_code = graphene.String(required=True)
+    equipment_name = graphene.String(required=True)
+    work_date = graphene.Date(required=True)
+    mark = DayMarkEnum(required=True)
+    hours = graphene.Decimal(description="Hours worked, on an hourly day.")
+    extra_hours = graphene.Decimal(description="The line's hours above eight that day.")
+
+    def resolve_rental_uid(self, info):
+        return self.rental_item.rental.uid
+
+    def resolve_rental_title(self, info):
+        return self.rental_item.rental.title
+
+    def resolve_equipment_code(self, info):
+        return self.equipment.code
+
+    def resolve_equipment_name(self, info):
+        return self.equipment.name
+
+    def resolve_extra_hours(self, info):
+        return self.line_extra_hours
+
+
+class UnmarkedLineType(graphene.ObjectType):
+    """A rental line on hire with no mark for the day."""
+
+    item_uid = graphene.UUID(required=True)
+    rental_uid = graphene.UUID(required=True)
+    rental_title = graphene.String(required=True)
+    line_equipment_name = graphene.String(required=True, description="The line's own machine.")
+    equipment_code = graphene.String(required=True, description="The machine working the line that day.")
+    equipment_name = graphene.String(required=True)
+
+    def resolve_item_uid(self, info):
+        return self.uid
+
+    def resolve_rental_uid(self, info):
+        return self.rental.uid
+
+    def resolve_rental_title(self, info):
+        return self.rental.title
+
+    def resolve_line_equipment_name(self, info):
+        return self.equipment.name
+
+    def resolve_equipment_code(self, info):
+        return self.working_code
+
+    def resolve_equipment_name(self, info):
+        return self.working_name

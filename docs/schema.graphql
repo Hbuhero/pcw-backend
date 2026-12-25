@@ -6,7 +6,8 @@ type Query {
   getWorksheet(rentalUid: UUID!, dateFrom: Date!, dateTo: Date!): WorksheetResponse
   getDashboardSummary(workDate: Date!): DashboardSummaryResponse
   getDashboardActiveRentalPageable(searchDto: SearchDataDto!): RentalPageResponse
-  getDashboardRecentWorkPageable(workDate: Date!, searchDto: SearchDataDto!): WorkEntryPageResponse
+  getDashboardRecentWorkPageable(workDate: Date!, searchDto: SearchDataDto!): DayWorkTypePageResponse
+  getDashboardUnmarkedLinePageable(workDate: Date!, searchDto: SearchDataDto!): UnmarkedLineTypePageResponse
   getDashboardAttentionPageable(kind: String!, workDate: Date!, searchDto: SearchDataDto!): DashboardAttentionTypePageResponse
   getMaintenanceTask(uid: UUID!): MaintenanceTaskResponse
   getMaintenanceTaskPageable(searchDto: SearchDataDto!, filters: MaintenanceFilterInput): MaintenanceTaskPageResponse
@@ -433,7 +434,11 @@ type DashboardSummaryResponse {
 
 type DashboardSummaryType {
   activeRentals: Int
+
+  """Machines with a billable mark on the day."""
   workingEquipment: Int
+
+  """Lines on hire with no mark yet for the day."""
   missingLogs: Int
   availableEquipment: Int
   heldEquipment: Int
@@ -607,65 +612,53 @@ enum SearchOperationType {
   IsNotNull
 }
 
-type WorkEntryPageResponse {
+type DayWorkTypePageResponse {
   status: Boolean
   code: Int
   message: String
-  content: [WorkEntryType]
+  content: [DayWorkType]
   page: PageObject
 }
 
-type WorkEntryType {
+"""
+One machine's mark on a day, with enough context to stand outside its sheet.
+"""
+type DayWorkType {
   uid: UUID!
-  createdAt: DateTime!
-  updatedAt: DateTime
-  kind: WorkdaysWorkEntryKindChoices!
+  rentalUid: UUID!
+  rentalTitle: String!
+  equipmentCode: String!
+  equipmentName: String!
   workDate: Date!
-  dayMinutes: Int!
-  nightMinutes: Int!
-  extensionMinutes: Int!
-  notes: String!
-  correctionReason: String!
-  voidedAt: DateTime
-  voidReason: String!
-  workDayUid: UUID
+  mark: DayMarkChoices!
 
-  """The day these hours count toward; later than workDate for a resume."""
-  dayDate: Date
-  rentalUid: UUID
-  rentalReference: String
-  rentalTitle: String
-  customerName: String
-  itemUid: UUID
-  itemEquipmentCode: String
-  itemEquipmentName: String
-  itemEquipmentUid: UUID
-  expectedDayMinutes: Int
-  expectedNightMinutes: Int
-  expectedExtensionMinutes: Int
+  """Hours worked, on an hourly day."""
+  hours: Decimal
 
-  """The breakdown that interrupted this entry's day, if any."""
-  breakdownUid: UUID
-
-  """The day's expected normal hours are all logged."""
-  dayComplete: Boolean
-  equipmentUid: UUID
-  equipmentCode: String
-  equipmentName: String
-  substitute: Boolean
-  operatorUid: UUID
-  operatorName: String
-  totalMinutes: Int
-  correctionActor: String
+  """The line's hours above eight that day."""
+  extraHours: Decimal
 }
 
-"""An enumeration."""
-enum WorkdaysWorkEntryKindChoices {
-  """Normal"""
-  NORMAL
+type UnmarkedLineTypePageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [UnmarkedLineType]
+  page: PageObject
+}
 
-  """Resume"""
-  RESUME
+"""A rental line on hire with no mark for the day."""
+type UnmarkedLineType {
+  itemUid: UUID!
+  rentalUid: UUID!
+  rentalTitle: String!
+
+  """The line's own machine."""
+  lineEquipmentName: String!
+
+  """The machine working the line that day."""
+  equipmentCode: String!
+  equipmentName: String!
 }
 
 type DashboardAttentionTypePageResponse {
@@ -915,6 +908,67 @@ type WorkEntryResponse {
   message: String
   data: WorkEntryType
   dataList: [WorkEntryType]
+}
+
+type WorkEntryType {
+  uid: UUID!
+  createdAt: DateTime!
+  updatedAt: DateTime
+  kind: WorkdaysWorkEntryKindChoices!
+  workDate: Date!
+  dayMinutes: Int!
+  nightMinutes: Int!
+  extensionMinutes: Int!
+  notes: String!
+  correctionReason: String!
+  voidedAt: DateTime
+  voidReason: String!
+  workDayUid: UUID
+
+  """The day these hours count toward; later than workDate for a resume."""
+  dayDate: Date
+  rentalUid: UUID
+  rentalReference: String
+  rentalTitle: String
+  customerName: String
+  itemUid: UUID
+  itemEquipmentCode: String
+  itemEquipmentName: String
+  itemEquipmentUid: UUID
+  expectedDayMinutes: Int
+  expectedNightMinutes: Int
+  expectedExtensionMinutes: Int
+
+  """The breakdown that interrupted this entry's day, if any."""
+  breakdownUid: UUID
+
+  """The day's expected normal hours are all logged."""
+  dayComplete: Boolean
+  equipmentUid: UUID
+  equipmentCode: String
+  equipmentName: String
+  substitute: Boolean
+  operatorUid: UUID
+  operatorName: String
+  totalMinutes: Int
+  correctionActor: String
+}
+
+"""An enumeration."""
+enum WorkdaysWorkEntryKindChoices {
+  """Normal"""
+  NORMAL
+
+  """Resume"""
+  RESUME
+}
+
+type WorkEntryPageResponse {
+  status: Boolean
+  code: Int
+  message: String
+  content: [WorkEntryType]
+  page: PageObject
 }
 
 input WorkFilterInput {

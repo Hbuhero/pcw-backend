@@ -1,19 +1,22 @@
 """Read a rental's work sheet for a date range, ready for the sheet, report and invoice."""
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from uuid import UUID
 
 from django.contrib.auth.models import AbstractBaseUser
-from django.db.models import Q
+from django.db.models import Count, Exists, OuterRef, Q, QuerySet, Subquery
 from django.utils import timezone
 
 from apps.core.business import require_permission
 from apps.core.exceptions import ValidationError
 from apps.core.hooks import policy
+from apps.equipments.models import EquipmentUnavailability
+from apps.rentals.enums import RentalStatusChoices
 from apps.rentals.models import HirePeriod, Rental, RentalItem
 from apps.rentals.selectors import get_rental
+from apps.worksheets.enums import BILLABLE_MARKS
 from apps.worksheets.models import (
     DayMark,
     DayRemark,
@@ -174,4 +177,57 @@ def worksheet_view(*, actor: AbstractBaseUser, rental_uid: UUID, date_from: date
             )
         ),
         sites=sites,
+    )
+
+
+# ── One day across every rental (the dashboard) ──────────────────────────────
+
+
+def _covering(day: date) -> Q:
+    return Q(start_date__lte=day) & (Q(end_date__isnull=True) | Q(end_date__gte=day))
+
+
+def working_equipment_count(*, actor: AbstractBaseUser, day: date) -> int:
+    """Distinct machines with a billable mark on the day."""
+    require_permission(actor=actor, permission=VIEW_WORKDAYS)
+    marks = DayMark.objects.filter(work_date=day, mark__in=BILLABLE_MARKS)
+    return marks.aggregate(total=Count("equipment", distinct=True))["total"]
+
+
+def day_marks_queryset(*, actor: AbstractBaseUser, day: date) -> QuerySet[DayMark]:
+    """The day's marks on every sheet, each with its line's extra hours."""
+    require_permission(actor=actor, permission=VIEW_WORKDAYS)
+    extra = ExtraHours.objects.filter(rental_item=OuterRef("rental_item"), work_date=day)
+    return (
+        DayMark.objects.filter(work_date=day, rental_item__rental__deleted=False)
+        .select_related("rental_item__rental__customer", "equipment")
+        .annotate(line_extra_hours=Subquery(extra.values("hours")[:1]))
+    )
+
+
+def unmarked_lines_queryset(*, actor: AbstractBaseUser, day: date) -> QuerySet[RentalItem]:
+    """Lines on hire that day with no mark yet: not filled in, or simply no work.
+
+    A line is not expected to be marked while it is off hire, or when every machine
+    covering it was down for the whole day.
+    """
+    require_permission(actor=actor, permission=VIEW_WORKDAYS)
+    if day > timezone.localdate():
+        return RentalItem.objects.none()
+    start = timezone.make_aware(datetime.combine(day, time.min), timezone.get_default_timezone())
+    down_all_day = EquipmentUnavailability.objects.filter(
+        equipment_id=OuterRef("equipment_id"), started_at__lte=start
+    ).filter(Q(ended_at__isnull=True) | Q(ended_at__gte=start + timedelta(days=1)))
+    covering = HirePeriod.objects.filter(_covering(day), rental_item=OuterRef("pk"))
+    current = covering.order_by("-start_date", "-uid")
+    return (
+        RentalItem.objects.select_related("rental__customer", "equipment")
+        .filter(Exists(covering.filter(~Exists(down_all_day))), rental__deleted=False)
+        .exclude(rental__status=RentalStatusChoices.CANCELLED.value)
+        .exclude(Exists(DayMark.objects.filter(rental_item=OuterRef("pk"), work_date=day)))
+        .exclude(Exists(OffHire.objects.filter(_covering(day), rental_item=OuterRef("pk"))))
+        .annotate(
+            working_code=Subquery(current.values("equipment__code")[:1]),
+            working_name=Subquery(current.values("equipment__name")[:1]),
+        )
     )

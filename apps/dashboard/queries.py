@@ -18,8 +18,8 @@ from apps.equipments.selectors import availability_queryset
 from apps.maintenance import selectors as maintenance_selectors
 from apps.rentals import selectors as rental_selectors
 from apps.rentals.types import RentalType
-from apps.workdays import selectors as work_selectors
-from apps.workdays.types import WorkEntryType
+from apps.worksheets import selectors as sheet_selectors
+from apps.worksheets.types import DayWorkType, UnmarkedLineType
 
 
 def _business_day(work_date):
@@ -29,8 +29,8 @@ def _business_day(work_date):
 
 class DashboardSummaryType(graphene.ObjectType):
     active_rentals = graphene.Int()
-    working_equipment = graphene.Int()
-    missing_logs = graphene.Int()
+    working_equipment = graphene.Int(description="Machines with a billable mark on the day.")
+    missing_logs = graphene.Int(description="Lines on hire with no mark yet for the day.")
     available_equipment = graphene.Int()
     held_equipment = graphene.Int()
     unavailable_equipment = graphene.Int()
@@ -57,7 +57,7 @@ class DashboardAttentionType(graphene.ObjectType):
             if label == "breakdowns"
             else f"/maintenance/{self.uid}"
             if label == "maintenance"
-            else "/work-logs?tab=missing"
+            else f"/work-logs?rental={self.rental.uid}"
         )
 
 
@@ -65,7 +65,10 @@ class Query(graphene.ObjectType):
     get_dashboard_summary = Response(DashboardSummaryType, work_date=graphene.Date(required=True))
     get_dashboard_active_rental_pageable = Page(RentalType, search_dto=SearchDataDto(required=True))
     get_dashboard_recent_work_pageable = Page(
-        WorkEntryType, work_date=graphene.Date(required=True), search_dto=SearchDataDto(required=True)
+        DayWorkType, work_date=graphene.Date(required=True), search_dto=SearchDataDto(required=True)
+    )
+    get_dashboard_unmarked_line_pageable = Page(
+        UnmarkedLineType, work_date=graphene.Date(required=True), search_dto=SearchDataDto(required=True)
     )
     get_dashboard_attention_pageable = Page(
         DashboardAttentionType,
@@ -86,8 +89,10 @@ class Query(graphene.ObjectType):
                 actor=actor, filters=Q(status="ACTIVE")
             ).count()
         if "can_view_workdays" in permissions:
-            summary = work_selectors.daily_summary(actor=actor, work_date=work_date)
-            data.update(working_equipment=summary["working_equipment"], missing_logs=summary["missing"])
+            data.update(
+                working_equipment=sheet_selectors.working_equipment_count(actor=actor, day=work_date),
+                missing_logs=sheet_selectors.unmarked_lines_queryset(actor=actor, day=work_date).count(),
+            )
         if "can_view_equipments" in permissions:
             require_permission(actor=actor, permission="can_view_equipments")
             data.update(
@@ -118,10 +123,16 @@ class Query(graphene.ObjectType):
     @authenticated()
     @log_errors_and_warnings
     def resolve_get_dashboard_recent_work_pageable(root, info, work_date, search_dto):
-        validate_pageable(search_dto, sortable={"id", "created_at", "work_date"}, searchable=set())
-        rows = work_selectors.work_entries_queryset(
-            actor=current_user(info), filters=Q(work_date=work_date, voided_at__isnull=True)
-        )
+        validate_pageable(search_dto, sortable={"id", "created_at", "updated_at"}, searchable=set())
+        rows = sheet_selectors.day_marks_queryset(actor=current_user(info), day=work_date)
+        return Page.build_response(code=9001, info=info, data=rows, pageable=search_dto.pageable_param)
+
+    @staticmethod
+    @authenticated()
+    @log_errors_and_warnings
+    def resolve_get_dashboard_unmarked_line_pageable(root, info, work_date, search_dto):
+        validate_pageable(search_dto, sortable={"id", "created_at"}, searchable=set())
+        rows = sheet_selectors.unmarked_lines_queryset(actor=current_user(info), day=work_date)
         return Page.build_response(code=9001, info=info, data=rows, pageable=search_dto.pageable_param)
 
     @staticmethod
@@ -137,7 +148,7 @@ class Query(graphene.ObjectType):
                 actor=actor, filters=Q(status__in=["SCHEDULED", "IN_PROGRESS"], due_date__lt=work_date)
             )
         elif kind == "MISSING":
-            rows = work_selectors.missing_logs_queryset(actor=actor, work_date=work_date)
+            rows = sheet_selectors.unmarked_lines_queryset(actor=actor, day=work_date)
         else:
             raise ValidationError("Choose BREAKDOWN, MAINTENANCE or MISSING attention records.")
         return Page.build_response(code=9001, info=info, data=rows, pageable=search_dto.pageable_param)

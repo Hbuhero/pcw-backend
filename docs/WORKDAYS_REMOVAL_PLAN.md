@@ -4,7 +4,8 @@ Goal: `apps/worksheets` is the only work log. Rentals, breakdowns and the
 dashboard stop reading the old tables, the old API goes, then the tables go.
 Billing starts after this.
 
-Status: phases 0 and 1 done; phase 2 is next.
+Status: phases 0 and 1 done; phases 3 and 4 in progress; phase 2 moved to the
+availability redesign.
 
 ---
 
@@ -85,24 +86,27 @@ never block.
 `_require_logged_through` is **removed**, not ported. The sheet cannot tell "no
 work" from "not filled in", so the rule would block releases wrongly.
 
-### 3.3 Breakdowns point at the rental line
+### 3.3 Breakdowns let go in two steps
 
-Replace `Breakdown.work_day` with a nullable `Breakdown.rental_item`, backfilled
-from the old link. The dashboard reads `rentalUid` from breakdowns, so the link
-must survive. It is stored rather than derived from hire periods because two
-machines can cover the same handover day.
+The availability redesign reshapes the breakdown table anyway, so the table is
+migrated once, there. Until then `Breakdown.work_day` stays: existing breakdowns
+keep their rental, and nothing writes the column any more.
 
-`reportBreakdown` keeps `itemUid`, now meaning "the line it was working", and
-still checks that the machine was on hire to that line that day. It loses
-`workDayUid`, `operatorUid`, the minute fields and `expected`. It does not write
-a sheet mark; linking the two belongs to the availability redesign.
+- **Now (phase 4):** `reportBreakdown` stops recording old-style hours. It loses
+  `workDayUid`, `itemUid`, `operatorUid`, the minute fields and `expected`. No
+  screen uses it, so new breakdowns having no rental link affects nobody yet.
+- **With the redesign:** replace `work_day` with a nullable `rental_item`,
+  backfilled from the old link. Use three migrations (add, backfill, remove):
+  PostgreSQL can refuse to alter a table in the transaction that has just
+  updated its foreign keys. Store the line rather than deriving it from hire
+  periods, because two machines can cover the same handover day.
 
 ### 3.4 The app remains as a migrations-only shell
 
 Five existing migrations name `workdays` as a dependency. Deleting the folder
 would stop Django from building its migration graph. Keep only `__init__.py`,
-`apps.py` and `migrations/`, listed in `INSTALLED_APPS` but not in
-`config/modules.py`. It has no models, API or permissions. A later migration
+`apps.py`, `migrations/` and, until phase 5, `models.py`, listed in `INSTALLED_APPS` but not in
+`config/modules.py`. It has no API or permissions. A later migration
 squash can remove it completely.
 
 ### 3.5 Permissions keep their codes
@@ -166,33 +170,25 @@ print(Rental.objects.filter(status="ACTIVE", items__work_days__isnull=False).dis
 and allowed without; release works with blank days; replacement is refused by a
 later billable mark but not by a breakdown mark; an unfilled hook raises.
 
-### Phase 2 — Breakdowns leave `workdays`
+### Phase 2 — Moved to the availability redesign
 
-- [ ] Three migrations, kept separate because PostgreSQL can refuse to alter a
-      table in the same transaction that has just updated its foreign keys:
-      `0007` add `rental_item`; `0008` backfill from `work_day.rental_item`;
-      `0009` remove `work_day`.
-- [ ] Update the model, services, inputs, types, filters and `select_related`.
-      Remove `workDayUid` and `workDate` from `BreakdownType`.
-- [ ] `interruptingWork` in the summary counts open breakdowns with a line.
-
-**Tests:** the backfill keeps each breakdown's rental and line; a machine not on
-hire to the line that day is refused; rental and line filters still work.
+See 3.3. Phase 5 waits for it, because breakdowns still point at the old tables.
 
 ### Phase 3 — Dashboard reads the sheet
 
-- [ ] In `pyproject.toml`, move `apps.dashboard` above `apps.worksheets`; the
+- [x] In `pyproject.toml`, move `apps.dashboard` above `apps.worksheets`; the
       dashboard now imports it.
-- [ ] Add worksheet selectors:
+- [x] Add worksheet selectors:
   - `working_equipment(day)`: distinct machines with a billable mark;
   - `recent_marks(day)`: machine, rental, mark, hours, extra hours;
   - `unmarked_lines(day)`: lines on hire that day with no mark, excluding
     cancelled rentals, off-hire lines, future dates, and lines whose every
     machine was down all day.
-- [ ] Point `getDashboardSummary` and the `MISSING` attention list at them.
-- [ ] Change `getDashboardRecentWorkPageable` to return a sheet row type and add
+- [x] Keep the summary's `missingLogs` field name, so either side can deploy first.
+- [x] Point `getDashboardSummary` and the `MISSING` attention list at them.
+- [x] Change `getDashboardRecentWorkPageable` to return a sheet row type and add
       `getDashboardUnmarkedLinePageable`.
-- [ ] Frontend: switch the two panels to these queries, delete
+- [x] Frontend: switch the two panels to these queries, delete
       `store/entities/work-log`, show mark and extra hours instead of operator
       and minutes, link to `/work-logs?rental=…`, and rename "Missing work logs"
       to "Not marked yet".
@@ -211,7 +207,8 @@ Deploy only once the phase 3 frontend is live, or its dashboard breaks.
 - [ ] Delete its `queries`, `mutations`, `inputs`, `types`, `services`,
       `selectors`, `rules`, `permissions` and `status_codes.json`. Keep
       `models.py` until phase 5.
-- [ ] `make schema`, `make seed`, `make validate-fe`.
+- [ ] Remove the old-hours part of breakdown reporting (3.3).
+- [ ] `make schema`, `make validate-fe`; run `make seed` on every deployment.
 - [ ] Update `docs/API.md`, `docs/OPERATIONS.md` and the links to deleted files
       in `docs/RENTALS_ERD.md` and `docs/RENTALS_MODEL_REPORT.md`.
 
@@ -221,6 +218,8 @@ and the two permission codes:
 
 ### Phase 5 — Drop the tables (irreversible)
 
+Needs the redesign's breakdown migration first (3.3).
+
 - [ ] In every environment, count the rows in `workdays_workday` and
       `workdays_workentry`.
 - [ ] Take a database backup **and** an archive:
@@ -228,7 +227,7 @@ and the two permission codes:
       Store it outside the repository; it is business data.
 - [ ] Get the owner's sign-off on the counts.
 - [ ] Migration `workdays/0003`: delete `WorkEntry`, then `WorkDay`; depends on
-      `breakdowns/0009`. Delete `models.py`.
+      the redesign's breakdown migration. Delete `models.py`.
 - [ ] Prove a fresh database migrates from zero, and a copy of production
       migrates forward.
 
@@ -236,15 +235,14 @@ and the two permission codes:
 
 ## 5. Rollout
 
-1. Deploy phases 0–2.
+1. Deploy phases 0 and 1.
 2. Deploy phase 3 backend, then its frontend. The old API is still there, so
    the order cannot break the dashboard.
 3. Deploy phase 4.
-4. After the new version has run cleanly for an agreed period, deploy phase 5.
+4. Build billing, then the availability redesign (which moves the breakdown link).
+5. After that has run cleanly for an agreed period, deploy phase 5.
 
-Rollback: phases 1, 3 and 4 by redeploying the previous version. Reversing
-phase 2 restores the `work_day` column but not its values, so back up before it.
-Phase 5 is undone only from the backup.
+Rollback: phases 1, 3 and 4 by redeploying the previous version. Phase 5 is undone only from the backup.
 
 Billing can start after phase 4; it does not need the tables dropped.
 
