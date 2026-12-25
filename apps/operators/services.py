@@ -42,10 +42,12 @@ def _ensure_licence_free(value: str, *, exclude_pk: int | None = None) -> None:
         raise DuplicateError("An operator with this licence number already exists.", code=10201)
 
 
+def _next_of_kin_name(raw: str | None) -> str:
+    return validate_person_name(raw, label="Next of kin name") if raw and raw.strip() else ""
+
+
 def _next_of_kin_phone(raw: str | None) -> str:
-    if not (raw or "").strip():
-        raise ValidationError("Next of kin phone is required.", code=9005)
-    return normalize_phone(raw or "")
+    return normalize_phone(raw) if raw and raw.strip() else ""
 
 
 def _ensure_distinct_phones(row: Operator) -> None:
@@ -117,7 +119,7 @@ def create_operator(
         phone=normalize_phone(phone) if phone else "",
         date_of_birth=date_of_birth,
         licence_number=licence,
-        next_of_kin_name=validate_person_name(next_of_kin_name or "", label="Next of kin name"),
+        next_of_kin_name=_next_of_kin_name(next_of_kin_name),
         next_of_kin_phone=_next_of_kin_phone(next_of_kin_phone),
         created_by=actor,
     )
@@ -143,7 +145,7 @@ def update_operator(
     next_of_kin_phone: str | None = None,
     equipment_uids: Iterable[UUID] | None = None,
 ) -> Operator:
-    """Update supplied fields; ``None`` keeps a value. Licence and next of kin can be changed, not cleared."""
+    """Update supplied fields; ``None`` keeps a value. An empty next of kin clears it; a licence cannot be cleared."""
     _authorize(actor)
 
     with transaction.atomic():
@@ -163,7 +165,7 @@ def update_operator(
             row.licence_number = _licence(licence_number)
             _ensure_licence_free(row.licence_number, exclude_pk=row.pk)
         if next_of_kin_name is not None:
-            row.next_of_kin_name = validate_person_name(next_of_kin_name, label="Next of kin name")
+            row.next_of_kin_name = _next_of_kin_name(next_of_kin_name)
         if next_of_kin_phone is not None:
             row.next_of_kin_phone = _next_of_kin_phone(next_of_kin_phone)
         _ensure_distinct_phones(row)
