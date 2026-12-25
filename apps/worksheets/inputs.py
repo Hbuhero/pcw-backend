@@ -58,11 +58,8 @@ class SetWorksheetExtraHoursDayInput(_SheetCommand, graphene.InputObjectType):
     item_uid = graphene.UUID(required=True)
     work_date = graphene.Date(required=True)
     hours = graphene.Decimal(required=True)
-    day_price = graphene.Decimal(
-        description="Flat charge for the day's hours. Send this or hour_price, not both."
-    )
     hour_price = graphene.Decimal(
-        description="Price per hour for this day only; omit both prices to use the line's hourly price."
+        description="Price per hour for this day only; omit to use the line's hourly price."
     )
 
 

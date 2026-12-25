@@ -108,7 +108,6 @@ SetWorksheetExtraHoursDay = _command(
         item_uid=i.item_uid,
         work_date=i.work_date,
         hours=i.hours,
-        day_price=i.get("day_price"),
         hour_price=i.get("hour_price"),
     ),
 )

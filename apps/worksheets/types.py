@@ -44,7 +44,9 @@ class WorksheetExtraHoursType(graphene.ObjectType):
     item_uid = graphene.UUID(required=True)
     work_date = graphene.Date(required=True)
     hours = graphene.Decimal(required=True)
-    day_price = graphene.Decimal(description="Flat charge for the day's hours.")
+    day_price = graphene.Decimal(
+        description="Flat charge on a day recorded before hours were priced per hour only; bills instead of any hourly price."
+    )
     hour_price = graphene.Decimal(description="This day's own price per hour.")
 
     def resolve_item_uid(self, info):

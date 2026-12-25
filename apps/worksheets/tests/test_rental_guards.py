@@ -24,7 +24,6 @@ def _extra_hours(sheet, day):  # noqa: F811
         item_uid=sheet["ex"].uid,
         work_date=day,
         hours=Decimal(2),
-        day_price=None,
     )
 
 

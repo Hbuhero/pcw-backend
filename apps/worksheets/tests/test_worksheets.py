@@ -105,7 +105,7 @@ def test_marks_bill_one_machine_a_day(sheet, month_start):
     assert ExtraHours.objects.filter(rental_item=ex).count() == 1
 
 
-def test_a_days_hours_take_one_price_of_their_own(sheet, month_start):
+def test_a_days_hours_use_the_lines_price_or_their_own(sheet, month_start):
     def price(**prices):
         services.set_extra_hours_day(
             actor=sheet["admin"],
@@ -120,10 +120,12 @@ def test_a_days_hours_take_one_price_of_their_own(sheet, month_start):
         return row.hour_price, row.day_price
 
     assert price(hour_price=Decimal(6000)) == (Decimal(6000), None)
-    assert price(day_price=Decimal(20000)) == (None, Decimal(20000))
     assert price() == (None, None)
-    with pytest.raises(ValidationError, match="not both"):
-        price(hour_price=Decimal(6000), day_price=Decimal(20000))
+
+    # An older flat charge stands until the day is priced again.
+    ExtraHours.objects.filter(rental_item=sheet["ex"]).update(day_price=Decimal(20000))
+    assert view(sheet, month_start).extra_hours[0].day_price == Decimal(20000)
+    assert price(hour_price=Decimal(6000)) == (Decimal(6000), None)
 
 
 def test_a_stale_revision_is_refused(sheet, month_start):
